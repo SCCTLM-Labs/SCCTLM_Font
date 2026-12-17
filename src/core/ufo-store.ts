@@ -581,6 +581,39 @@ export class UfoStore {
     });
   }
 
+  /**
+   * Writes (or replaces) multiple glyphs and updates contents.plist in one mutex-serialized
+   * batch. Every glyph is validated and serialized before the first file is written.
+   */
+  async saveGlyphs(glyphs: UfoGlyph[]): Promise<string[]> {
+    return this.mutex.run(async () => {
+      const layerDir = this.state.layerDir;
+      const updated = new Map(this.state.glyphFiles);
+      const seenNames = new Set<string>();
+      const planned: Array<{ fileName: string; xml: string }> = [];
+      for (const glyph of glyphs) {
+        if (typeof glyph.name !== 'string' || glyph.name.length === 0) {
+          throw new UfoStoreError('Glyph name must be a non-empty string');
+        }
+        if (seenNames.has(glyph.name)) throw new UfoStoreError(`Duplicate glyph name "${glyph.name}"`);
+        seenNames.add(glyph.name);
+        let fileName = updated.get(glyph.name);
+        if (!fileName) {
+          fileName = glyphFileName(glyph.name, [...updated.values()]);
+        }
+        const xml = serializeGlyphXml(glyph);
+        updated.set(glyph.name, fileName);
+        planned.push({ fileName, xml });
+      }
+      for (const item of planned) {
+        await this.fs.writeTextAtomic(`${layerDir}/${item.fileName}`, item.xml);
+      }
+      await this.fs.writeTextAtomic(`${layerDir}/contents.plist`, serializeContentsPlist(updated));
+      this.state = { ...this.state, glyphFiles: updated };
+      return planned.map((item) => item.fileName);
+    });
+  }
+
   /** Removes a glyph from contents.plist and deletes its .glif file. */
   async deleteGlyph(name: string): Promise<boolean> {
     return this.mutex.run(async () => {
