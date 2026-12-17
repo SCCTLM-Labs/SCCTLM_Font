@@ -27,7 +27,7 @@ export function OutlinePreview({ glyph }: { glyph: UfoGlyph | null }) {
   if (!glyph || !view) {
     return (
       <div className="sc-empty" style={{ minHeight: 180 }}>
-        Import a selected outline to preview it.
+        Chưa có nét chọn để xem trước.
       </div>
     );
   }
@@ -39,7 +39,7 @@ export function OutlinePreview({ glyph }: { glyph: UfoGlyph | null }) {
         viewBox={view.viewBox}
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label={`Outline preview for ${glyph.name}`}
+        aria-label={`Xem trước outline cho ${glyph.name}`}
       >
         <g transform="scale(1,-1)">
           <line x1={view.minX} x2={view.maxX} y1={0} y2={0} stroke="#4a4a4a" strokeWidth={2} strokeDasharray="10 8" />
@@ -59,7 +59,7 @@ export function OutlinePreview({ glyph }: { glyph: UfoGlyph | null }) {
       <div className="outline-meta">
         <span>advance {Math.round(glyph.advanceWidth)}</span>
         <span>
-          {glyph.contours.length} contour(s), {view.pointCount} points
+          {glyph.contours.length} đường bao, {view.pointCount} điểm
         </span>
       </div>
     </div>

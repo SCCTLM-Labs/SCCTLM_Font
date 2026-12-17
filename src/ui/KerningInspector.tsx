@@ -49,11 +49,11 @@ const SOURCE_STYLE: Record<KerningSource, string> = {
   none: 'badge ki-source-none',
 };
 const SOURCE_TEXT: Record<KerningSource, string> = {
-  exact: 'Exact exception',
-  'glyph-group': 'Glyph › group',
-  'group-glyph': 'Group › glyph',
-  'group-group': 'Group › group',
-  none: 'No kerning',
+  exact: 'Ngoại lệ riêng',
+  'glyph-group': 'Glyph › nhóm',
+  'group-glyph': 'Nhóm › glyph',
+  'group-group': 'Nhóm › nhóm',
+  none: 'Không kern',
 };
 
 function formatNumber(value: number): string {
@@ -229,31 +229,31 @@ export function KerningInspector({
   return (
     <div className="ki-wrap">
       <div className="ki-head">
-        <h3 className="sc-card-title">Kerning &amp; metrics</h3>
+        <h3 className="sc-card-title">Kerning &amp; metric</h3>
         <div className="sc-row sc-row-tight">
           <button
             type="button"
             onClick={onUndo}
             disabled={!canUndo}
-            title="Undo (Ctrl+Z)"
+            title="Hoàn tác (Ctrl+Z)"
             className="btn btn-sm"
           >
-            Undo
+            Hoàn tác
           </button>
           <button
             type="button"
             onClick={onRedo}
             disabled={!canRedo}
-            title="Redo (Ctrl+Y)"
+            title="Làm lại (Ctrl+Y)"
             className="btn btn-sm"
           >
-            Redo
+            Làm lại
           </button>
         </div>
       </div>
 
       <section className="ki-section">
-        <h4 className="sc-section-label">Proofing string</h4>
+        <h4 className="sc-section-label">Chuỗi soi chữ</h4>
         <select
           value={selectedOptionText}
           onChange={(event) => {
@@ -266,10 +266,10 @@ export function KerningInspector({
               if (proofingStrings[index] !== undefined) onSelectText(proofingStrings[index]);
             }
           }}
-          aria-label="Proofing string preset"
+          aria-label="Mẫu chuỗi soi chữ"
           className="sc-select"
         >
-          <option value="">Custom text…</option>
+          <option value="">Văn bản tùy chỉnh…</option>
           {PROOFING_PRESETS.map((preset) => (
             <option key={preset.id} value={`preset:${preset.id}`}>
               {preset.label}
@@ -277,7 +277,7 @@ export function KerningInspector({
           ))}
           {proofingStrings.map((saved, index) => (
             <option key={`custom-${index}`} value={`custom:${index}`}>
-              Saved — {saved.length > 42 ? `${saved.slice(0, 42)}…` : saved}
+              Đã lưu — {saved.length > 42 ? `${saved.slice(0, 42)}…` : saved}
             </option>
           ))}
         </select>
@@ -286,7 +286,7 @@ export function KerningInspector({
           onChange={(event) => onSelectText(event.target.value)}
           rows={3}
           spellCheck={false}
-          aria-label="Proofing text"
+          aria-label="Văn bản soi chữ"
           className="sc-textarea"
         />
         <div className="sc-row sc-row-tight">
@@ -296,10 +296,10 @@ export function KerningInspector({
             disabled={!text.trim() || customAlreadySaved}
             className="btn btn-blue btn-sm"
           >
-            Save custom
+            Lưu tùy chỉnh
           </button>
           {proofingStrings.length > 0 && (
-            <span className="fs-xs muted">{proofingStrings.length} saved in lib.plist</span>
+            <span className="fs-xs muted">{proofingStrings.length} đã lưu trong lib.plist</span>
           )}
         </div>
         {proofingStrings.length > 0 && (
@@ -318,7 +318,7 @@ export function KerningInspector({
                   type="button"
                   onClick={() => onRemoveProofingString(saved)}
                   className="ki-saved-remove"
-                  aria-label={`Remove saved proofing string ${saved}`}
+                  aria-label={`Xóa chuỗi soi chữ đã lưu ${saved}`}
                 >
                   ✕
                 </button>
@@ -330,7 +330,7 @@ export function KerningInspector({
 
       <section className="ki-section">
         <div className="ki-section-head">
-          <h4 className="sc-section-label">Glyph metrics</h4>
+          <h4 className="sc-section-label">Metric glyph</h4>
           {selectedGlyphName && (
             <span className="mono fs-xs muted">
               {selectedGlyphName} {glyphChar(selectedGlyphName, glyphs)}
@@ -340,7 +340,7 @@ export function KerningInspector({
         <select
           value={selectedGlyphName ?? ''}
           onChange={(event) => onSelectGlyph(event.target.value)}
-          aria-label="Selected glyph"
+          aria-label="Glyph đang chọn"
           className="sc-select"
         >
           {Object.keys(glyphs)
@@ -368,7 +368,7 @@ export function KerningInspector({
               />
               <NumericField
                 key={`${selectedGlyphName}-width`}
-                label="Width"
+                label="Độ rộng"
                 value={metrics.advance}
                 onCommit={(value) => onSetMetric(selectedGlyphData.name, 'width', value)}
               />
@@ -380,11 +380,11 @@ export function KerningInspector({
                 onChange={(event) => onSetMetricLock(selectedGlyphData.name, event.target.checked)}
                 className="sc-check"
               />
-              Lock composed glyph against automatic base propagation
+              Khóa glyph ghép khỏi tự lan metric từ glyph gốc
             </label>
             <div className="sc-grid-2">
               <label className="field">
-                <span className="field-label">Kern 1 group (left)</span>
+                <span className="field-label">Nhóm kern 1 (trái)</span>
                 <select
                   value={leftGroup ?? ''}
                   onChange={(event) =>
@@ -392,7 +392,7 @@ export function KerningInspector({
                   }
                   className="sc-select"
                 >
-                  <option value="">None</option>
+                  <option value="">Không</option>
                   {leftGroups.map((name) => (
                     <option key={name} value={name}>
                       {name}
@@ -401,7 +401,7 @@ export function KerningInspector({
                 </select>
               </label>
               <label className="field">
-                <span className="field-label">Kern 2 group (right)</span>
+                <span className="field-label">Nhóm kern 2 (phải)</span>
                 <select
                   value={rightGroup ?? ''}
                   onChange={(event) =>
@@ -409,7 +409,7 @@ export function KerningInspector({
                   }
                   className="sc-select"
                 >
-                  <option value="">None</option>
+                  <option value="">Không</option>
                   {rightGroups.map((name) => (
                     <option key={name} value={name}>
                       {name}
@@ -423,8 +423,8 @@ export function KerningInspector({
                 <input
                   value={newLeftSuffix}
                   onChange={(event) => setNewLeftSuffix(event.target.value)}
-                  placeholder="new kern1 suffix"
-                  aria-label="New kern1 suffix"
+                  placeholder="hậu tố kern1 mới"
+                  aria-label="Hậu tố kern1 mới"
                   className="sc-input grow"
                 />
                 <button
@@ -437,7 +437,7 @@ export function KerningInspector({
                     setNewLeftSuffix('');
                   }}
                   className="btn btn-sm"
-                  title="Create kern1 group"
+                  title="Tạo nhóm kern1"
                 >
                   +
                 </button>
@@ -446,8 +446,8 @@ export function KerningInspector({
                 <input
                   value={newRightSuffix}
                   onChange={(event) => setNewRightSuffix(event.target.value)}
-                  placeholder="new kern2 suffix"
-                  aria-label="New kern2 suffix"
+                  placeholder="hậu tố kern2 mới"
+                  aria-label="Hậu tố kern2 mới"
                   className="sc-input grow"
                 />
                 <button
@@ -460,7 +460,7 @@ export function KerningInspector({
                     setNewRightSuffix('');
                   }}
                   className="btn btn-sm"
-                  title="Create kern2 group"
+                  title="Tạo nhóm kern2"
                 >
                   +
                 </button>
@@ -468,12 +468,12 @@ export function KerningInspector({
             </div>
           </>
         ) : (
-          <p className="mm-note">No glyphs in workspace.</p>
+          <p className="mm-note">Chưa có glyph trong workspace.</p>
         )}
       </section>
 
       <section className="ki-section">
-        <h4 className="sc-section-label">Active pair</h4>
+        <h4 className="sc-section-label">Cặp đang chọn</h4>
         {selectedPair && pairInfo ? (
           <>
             <div className="ki-pair-head">
@@ -489,7 +489,7 @@ export function KerningInspector({
               <div className="grow">
                 <NumericField
                   key={`${selectedPair.left}\u0000${selectedPair.right}`}
-                  label="Pair value (writes exact exception)"
+                  label="Giá trị cặp (ngoại lệ riêng)"
                   value={pairInfo.match.value}
                   onCommit={(value) => onSetPairKern(selectedPair.left, selectedPair.right, value)}
                 />
@@ -502,7 +502,7 @@ export function KerningInspector({
                       ? 'is-negative'
                       : ''
                 }`}
-                aria-label={`Current pair kerning ${formatNumber(pairInfo.match.value)}`}
+                aria-label={`Kerning cặp hiện tại ${formatNumber(pairInfo.match.value)}`}
               >
                 {pairInfo.match.value > 0 ? `+${formatNumber(pairInfo.match.value)}` : formatNumber(pairInfo.match.value)}
               </span>
@@ -510,27 +510,27 @@ export function KerningInspector({
                 type="button"
                 onClick={() => onRemovePairKern(selectedPair.left, selectedPair.right)}
                 disabled={!pairInfo.hasExact}
-                title="Remove the exact exception and fall back to group kerning"
+                title="Xóa ngoại lệ riêng và dùng lại kerning nhóm"
                 className="btn btn-sm"
                 style={{ marginBottom: 1 }}
               >
-                Remove exception
+                Xóa ngoại lệ
               </button>
             </div>
             {pairInfo.match.source !== 'exact' && pairInfo.match.source !== 'none' && pairInfo.match.leftKey && pairInfo.match.rightKey && (
               <p className="ki-inherit-note">
-                Inherited from {pairInfo.match.leftKey} × {pairInfo.match.rightKey} ({formatNumber(pairInfo.match.value)}). Editing
-                creates an exact exception.
+                Kế thừa từ {pairInfo.match.leftKey} × {pairInfo.match.rightKey} ({formatNumber(pairInfo.match.value)}). Chỉnh sửa
+                sẽ tạo ngoại lệ riêng.
               </p>
             )}
             {pairInfo.leftGroup && pairInfo.rightGroup && (
               <div className="ki-group-pair">
                 <p className="ki-group-pair-name">
-                  Group pair: {pairInfo.leftGroup} × {pairInfo.rightGroup}
+                  Cặp nhóm: {pairInfo.leftGroup} × {pairInfo.rightGroup}
                 </p>
                 <NumericField
                   key={`${pairInfo.leftGroup}\u0000${pairInfo.rightGroup}`}
-                  label="Group value"
+                  label="Giá trị nhóm"
                   value={kerning[pairInfo.leftGroup]?.[pairInfo.rightGroup] ?? 0}
                   onCommit={(value) => onSetGroupPairKern(pairInfo.leftGroup!, pairInfo.rightGroup!, value)}
                 />
@@ -538,12 +538,12 @@ export function KerningInspector({
             )}
           </>
         ) : (
-          <p className="mm-note">Click between two glyphs on the canvas to select a pair.</p>
+          <p className="mm-note">Bấm vào khe giữa hai glyph trên canvas để chọn cặp.</p>
         )}
       </section>
 
       <section className="ki-section">
-        <h4 className="sc-section-label">Pair navigator</h4>
+        <h4 className="sc-section-label">Điều hướng cặp</h4>
         <div className="pair-nav">
           {pairList.map((entry) => {
             const match = lookupKerning(entry.left, entry.right, kerning, groups);

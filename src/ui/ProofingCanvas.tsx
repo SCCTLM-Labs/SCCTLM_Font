@@ -100,10 +100,10 @@ const SOURCE_COLOR: Record<KerningSource, string> = {
   none: '#71717a',
 };
 const SOURCE_LABEL: Record<KerningSource, string> = {
-  exact: 'exact',
-  'glyph-group': 'glyph›group',
-  'group-glyph': 'group›glyph',
-  'group-group': 'group›group',
+  exact: 'riêng',
+  'glyph-group': 'glyph›nhóm',
+  'group-glyph': 'nhóm›glyph',
+  'group-group': 'nhóm›nhóm',
   none: '',
 };
 
@@ -473,7 +473,7 @@ export function ProofingCanvas({
     if (renderLines.length === 0) {
       ctx.fillStyle = mutedColor;
       ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
-      ctx.fillText('Enter a proofing string to preview glyphs.', PADDING, PADDING + 16);
+      ctx.fillText('Nhập chuỗi soi chữ để xem trước glyph.', PADDING, PADDING + 16);
     }
   }, [renderLines, canvasHeight, width, theme, selectedPair, selectedGlyph, resolvedAscender, resolvedDescender, getPath]);
 
@@ -620,7 +620,7 @@ export function ProofingCanvas({
       onKeyDown={handleKeyDown}
       className="proofing-stage"
       data-theme={theme}
-      aria-label="Proofing canvas"
+      aria-label="Canvas soi chữ"
     >
       {variable && variable.masters.length > 1 && variable.axes.length > 0 && (
         <VariablePreviewBar
@@ -630,7 +630,7 @@ export function ProofingCanvas({
           instances={variable.instances}
           animating={animating}
           onToggleAnimate={() => setAnimating((prev) => !prev)}
-          activeMasterLabel={interpolator ? undefined : 'single'}
+          activeMasterLabel={interpolator ? undefined : 'đơn'}
         />
       )}
       <canvas
@@ -646,7 +646,7 @@ export function ProofingCanvas({
         }}
       />
       <div className="proofing-hint">
-        Click glyphs or gaps · Alt+←/→ ±10 · Shift+Alt+←/→ ±1 · Ctrl+Z/Y
+        Bấm glyph hoặc khe · Alt+←/→ ±10 · Shift+Alt+←/→ ±1 · Ctrl+Z/Y
       </div>
     </div>
   );

@@ -43,6 +43,12 @@ const STATUS_TEXT: Record<GlyphStatus, string> = {
   component: 'ug-cell-status component',
   overridden: 'ug-cell-status overridden',
 };
+const STATUS_LABEL: Record<GlyphStatus, string> = {
+  empty: 'Trống',
+  direct: 'Trực tiếp',
+  component: 'Thành phần',
+  overridden: 'Ghi đè',
+};
 
 function formatNumber(value: number): string {
   if (!Number.isFinite(value)) return '0';
@@ -200,7 +206,7 @@ export function UnicodeGrid({
     const hex = customHex.trim().replace(/^u\+?/i, '').replace(/^0x/i, '');
     if (hex) {
       if (!/^[0-9a-f]{1,6}$/i.test(hex)) {
-        setCustomError('Unicode hex must be 1–6 hex digits (for example 1EA5).');
+        setCustomError('Unicode hex phải gồm 1–6 chữ số hex (ví dụ 1EA5).');
         return;
       }
       cp = parseInt(hex, 16);
@@ -208,21 +214,21 @@ export function UnicodeGrid({
       cp = customChar.codePointAt(0) ?? null;
     }
     if (cp === null || !Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) {
-      setCustomError('Enter a character or a valid Unicode codepoint.');
+      setCustomError('Nhập một ký tự hoặc mã Unicode hợp lệ.');
       return;
     }
     if (cp >= 0xd800 && cp <= 0xdfff) {
-      setCustomError('Surrogate codepoints are not valid characters.');
+      setCustomError('Mã surrogate không phải ký tự hợp lệ.');
       return;
     }
     const hexLabel = cp.toString(16).toUpperCase().padStart(4, '0');
     const glyphName = customName.trim() || `uni${hexLabel}`;
     if (!/^[A-Za-z0-9_.-]+$/.test(glyphName)) {
-      setCustomError('Glyph name may only contain letters, digits, underscore, hyphen or dot.');
+      setCustomError('Tên glyph chỉ được chứa chữ cái, chữ số, gạch dưới, gạch ngang hoặc dấu chấm.');
       return;
     }
     if (customEntries.some((entry) => entry.glyphName === glyphName)) {
-      setCustomError(`Custom glyph "${glyphName}" already exists.`);
+      setCustomError(`Glyph tùy chỉnh "${glyphName}" đã tồn tại.`);
       return;
     }
     const entry: UnicodePresetEntry = {
@@ -242,14 +248,14 @@ export function UnicodeGrid({
   return (
     <section className="sc-card">
       <div className="sc-card-head">
-        <h2 className="sc-card-title">Unicode grid</h2>
+        <h2 className="sc-card-title">Bảng mã Unicode</h2>
         <span className="badge badge-muted tabular">
-          {completedCount} / {entries.length} complete
+          {completedCount} / {entries.length} hoàn tất
         </span>
       </div>
 
       <div className="sc-stack">
-        <div className="ug-categories" role="group" aria-label="Unicode categories">
+        <div className="ug-categories" role="group" aria-label="Danh mục Unicode">
           {UNICODE_CATEGORIES.map((category) => (
             <button
               key={category.id}
@@ -271,13 +277,13 @@ export function UnicodeGrid({
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search character, glyph name or U+1EA5"
+            placeholder="Tìm ký tự, tên glyph hoặc U+1EA5"
             spellCheck={false}
-            aria-label="Search Unicode characters"
+            aria-label="Tìm ký tự Unicode"
             className="sc-input grow"
           />
           <span className="ug-count">
-            {filtered.length} shown · {completedCount}/{entries.length} done
+            {filtered.length} hiện · {completedCount}/{entries.length} xong
           </span>
         </div>
 
@@ -288,7 +294,7 @@ export function UnicodeGrid({
             disabled={busy}
             className="btn btn-primary btn-lg"
           >
-            Generate Vietnamese (134)
+            Tạo 134 chữ Tiếng Việt
           </button>
         </div>
 
@@ -296,9 +302,9 @@ export function UnicodeGrid({
           <input
             value={batchSequence}
             onChange={(e) => setBatchSequence(e.target.value)}
-            placeholder="Sequence, e.g. ABCDEF or Tiếng Việt"
+            placeholder="Chuỗi, ví dụ ABCDEF hoặc Tiếng Việt"
             spellCheck={false}
-            aria-label="Batch assignment sequence"
+            aria-label="Chuỗi gán hàng loạt"
             className="sc-input grow"
           />
           <button
@@ -307,7 +313,7 @@ export function UnicodeGrid({
             disabled={busy || batchSequence.length === 0}
             className="btn btn-blue"
           >
-            Batch Assign
+            Gán hàng loạt
           </button>
         </div>
 
@@ -317,8 +323,8 @@ export function UnicodeGrid({
               <input
                 value={customChar}
                 onChange={(e) => setCustomChar(e.target.value)}
-                placeholder="Char"
-                aria-label="Custom character"
+                placeholder="Ký tự"
+                aria-label="Ký tự tùy chỉnh"
                 className="sc-input"
               />
               <input
@@ -326,21 +332,21 @@ export function UnicodeGrid({
                 onChange={(e) => setCustomHex(e.target.value)}
                 placeholder="U+XXXX"
                 spellCheck={false}
-                aria-label="Custom Unicode hex"
+                aria-label="Mã Unicode hex tùy chỉnh"
                 className="sc-input mono"
               />
               <input
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
-                placeholder="Glyph name"
+                placeholder="Tên glyph"
                 spellCheck={false}
-                aria-label="Custom glyph name"
+                aria-label="Tên glyph tùy chỉnh"
                 className="sc-input"
               />
             </div>
             <div className="sc-row sc-row-between">
               <button type="button" onClick={handleAddCustom} className="btn btn-sm">
-                Add custom cell
+                Thêm ô tùy chỉnh
               </button>
               {customError && <span className="fs-xs text-err">{customError}</span>}
             </div>
@@ -354,7 +360,7 @@ export function UnicodeGrid({
         >
           {filtered.length === 0 ? (
             <div className="sc-empty" style={{ border: 0, height: '100%', minHeight: 128 }}>
-              No characters match this filter.
+              Không có ký tự khớp bộ lọc.
             </div>
           ) : (
             <div className="relative" style={{ height: totalRows * ROW_HEIGHT + CELL_GAP, position: 'relative' }}>
@@ -380,13 +386,13 @@ export function UnicodeGrid({
                       key={entry.glyphName}
                       type="button"
                       onClick={() => selectEntry(entry)}
-                      title={`${entry.glyphName} ${formatCodepoints(entry.codepoints)} (${status})`}
+                      title={`${entry.glyphName} ${formatCodepoints(entry.codepoints)} (${STATUS_LABEL[status]})`}
                       aria-pressed={isSelected}
                       className={`ug-cell ${isSelected ? 'is-selected' : ''}`}
                     >
                       <div className="ug-cell-top">
                         <span className="ug-cell-char">{displayChar(entry)}</span>
-                        <span className={STATUS_DOT[status]} aria-label={status} />
+                        <span className={STATUS_DOT[status]} aria-label={STATUS_LABEL[status]} />
                       </div>
                       <div className="ug-cell-preview">
                         {preview ? (
@@ -402,9 +408,9 @@ export function UnicodeGrid({
                       <div className="ug-cell-meta">
                         <div className="ug-cell-name">{entry.glyphName}</div>
                         <div className="ug-cell-cp">
-                          {entry.codepoints.length > 0 ? formatCodepoints(entry.codepoints) : 'internal'}
+                          {entry.codepoints.length > 0 ? formatCodepoints(entry.codepoints) : 'nội bộ'}
                         </div>
-                        <div className={STATUS_TEXT[status]}>{status}</div>
+                        <div className={STATUS_TEXT[status]}>{STATUS_LABEL[status]}</div>
                       </div>
                     </button>
                   );
@@ -423,8 +429,8 @@ export function UnicodeGrid({
                     {displayChar(selectedEntry)} · {selectedEntry.glyphName}
                   </div>
                   <div className="ug-detail-meta">
-                    {selectedEntry.codepoints.length > 0 ? formatCodepoints(selectedEntry.codepoints) : 'internal mark'} ·{' '}
-                    <span className={STATUS_TEXT[selectedStatus].replace('ug-cell-status ', '')}>{selectedStatus}</span>
+                    {selectedEntry.codepoints.length > 0 ? formatCodepoints(selectedEntry.codepoints) : 'dấu nội bộ'} ·{' '}
+                    <span className={STATUS_TEXT[selectedStatus].replace('ug-cell-status ', '')}>{STATUS_LABEL[selectedStatus]}</span>
                   </div>
                 </div>
                 <span className={STATUS_DOT[selectedStatus]} />
@@ -434,10 +440,10 @@ export function UnicodeGrid({
                   type="button"
                   onClick={() => onAssignCell(selectedEntry)}
                   disabled={busy}
-                  title="Direct Mode A assignment; on a composed glyph this replaces components with the selected AI vectors."
+                  title="Gán trực tiếp Mode A; với glyph ghép, thao tác này thay thành phần bằng vector AI đang chọn."
                   className="btn btn-blue btn-sm"
                 >
-                  Assign from AI
+                  Gán từ AI
                 </button>
                 <button
                   type="button"
@@ -445,7 +451,7 @@ export function UnicodeGrid({
                   disabled={busy || !selectedGlyph}
                   className="btn btn-sm"
                 >
-                  Send to AI
+                  Gửi sang AI
                 </button>
                 {onDecompose && (selectedStatus === 'component' || selectedStatus === 'overridden') && (
                   <button
@@ -454,14 +460,14 @@ export function UnicodeGrid({
                     disabled={busy}
                     className="btn btn-amber btn-sm"
                   >
-                    Decompose
+                    Tách
                   </button>
                 )}
               </div>
             </>
           ) : (
             <p className="muted fs-xs" style={{ margin: 0 }}>
-              Select a cell to assign AI artwork, send it back to Illustrator, or edit anchors.
+              Chọn 1 ô ký tự để gán nét từ AI, gửi sang Illustrator hoặc chỉnh anchor.
             </p>
           )}
         </div>

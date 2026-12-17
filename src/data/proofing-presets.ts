@@ -19,31 +19,31 @@ export const VIETNAMESE_DIACRITIC_STRESS =
 export const PROOFING_PRESETS: readonly ProofingPreset[] = [
   {
     id: 'spacing-hhoohh',
-    label: 'Spacing — HHOOHH',
+    label: 'Giãn chữ — HHOOHH',
     text: 'HHOOHH',
     kind: 'spacing',
   },
   {
     id: 'spacing-nnnonn',
-    label: 'Spacing — nnnonn',
+    label: 'Giãn chữ — nnnonn',
     text: 'nnnonn',
     kind: 'spacing',
   },
   {
     id: 'vietnamese-diacritics',
-    label: 'Vietnamese diacritics',
+    label: 'Dấu Tiếng Việt',
     text: VIETNAMESE_DIACRITIC_STRESS,
     kind: 'diacritics',
   },
   {
     id: 'critical-pairs',
-    label: 'Critical kerning pairs',
+    label: 'Cặp kerning quan trọng',
     text: 'AV To Va f" T, Vấ Vâ Vă Và Vá Vả Vã Vạ VẤ VÂ VĂ VÀ VÁ VẢ VÃ VẠ Tơ Tờ Tở Tỡ Tợ',
     kind: 'pairs',
   },
   {
     id: 'vietnamese-paragraph',
-    label: 'Vietnamese paragraph',
+    label: 'Đoạn văn Tiếng Việt',
     text:
       'Tiếng Việt là ngôn ngữ giàu thanh điệu: sắc, huyền, hỏi, ngã, nặng. ' +
       'Người Việt gìn giữ tiếng nói qua từng nét chữ, từ Hà Nội đến Sài Gòn.',

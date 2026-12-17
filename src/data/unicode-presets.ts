@@ -19,11 +19,11 @@ export interface UnicodeCategory {
 }
 
 export const UNICODE_CATEGORIES: readonly UnicodeCategory[] = [
-  { id: 'basic-latin', label: 'Basic Latin' },
+  { id: 'basic-latin', label: 'Latin cơ bản' },
   { id: 'vietnamese', label: 'Tiếng Việt (134)' },
   { id: 'dau', label: 'Bộ Dấu' },
   { id: 'digits-punctuation', label: 'Số & Dấu câu' },
-  { id: 'custom', label: 'Custom Unicode' },
+  { id: 'custom', label: 'Unicode tùy chỉnh' },
 ];
 
 export interface GlyphRecipe {

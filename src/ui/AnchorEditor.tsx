@@ -35,6 +35,12 @@ const STATUS_DOT: Record<GlyphStatus, string> = {
   component: 'dot component',
   overridden: 'dot overridden',
 };
+const STATUS_LABEL: Record<GlyphStatus, string> = {
+  empty: 'Trống',
+  direct: 'Trực tiếp',
+  component: 'Thành phần',
+  overridden: 'Ghi đè',
+};
 
 function formatNumber(value: number): string {
   if (!Number.isFinite(value)) return '0';
@@ -219,9 +225,9 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
     return (
       <section className="sc-card">
         <div className="sc-card-head">
-          <h2 className="sc-card-title">Anchors &amp; diacritics</h2>
+          <h2 className="sc-card-title">Anchor &amp; dấu phụ</h2>
         </div>
-        <div className="sc-empty">Select a glyph cell with artwork to edit anchors or diacritic offsets.</div>
+        <div className="sc-empty">Chọn một ô glyph có nét vẽ để chỉnh anchor hoặc độ lệch dấu.</div>
       </section>
     );
   }
@@ -235,10 +241,10 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
   return (
     <section className="sc-card">
       <div className="sc-card-head">
-        <h2 className="sc-card-title">Anchors &amp; diacritics</h2>
+        <h2 className="sc-card-title">Anchor &amp; dấu phụ</h2>
         <span className="badge badge-muted">
           <span className={STATUS_DOT[status]} />
-          {glyph.name} · {status}
+          {glyph.name} · {STATUS_LABEL[status]}
         </span>
       </div>
 
@@ -305,7 +311,7 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
         <select
           value={newAnchorName}
           onChange={(e) => setNewAnchorName(e.target.value)}
-          aria-label="Anchor name"
+          aria-label="Tên anchor"
           className="sc-select"
         >
           {anchorOptions.map((name) => (
@@ -315,7 +321,7 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
           ))}
         </select>
         <button type="button" onClick={handleAddAnchor} disabled={busy} className="btn btn-blue btn-sm">
-          Add anchor
+          Thêm anchor
         </button>
         <button
           type="button"
@@ -323,9 +329,9 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
           disabled={busy || !selectedAnchor}
           className="btn btn-sm"
         >
-          Delete selected
+          Xóa anchor
         </button>
-        <span className="anchor-hint">Double-click canvas to place · drag to move</span>
+        <span className="anchor-hint">Nhấp đúp canvas để đặt · kéo để di chuyển</span>
       </div>
 
       {selectedAnchorData && (
@@ -340,15 +346,15 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
 
       {anchors.length === 0 && (
         <p className="mm-note">
-          No anchors yet. Base glyphs use top/bottom/horn/stroke; marks use _top/_bottom/_horn/_stroke (and top on stacking marks).
+          Chưa có anchor. Glyph gốc dùng top/bottom/horn/stroke; dấu dùng _top/_bottom/_horn/_stroke (và top trên dấu xếp chồng).
         </p>
       )}
 
       {isComposed && (
         <div className="sc-subcard sc-stack sc-stack-md">
-          <div className="sc-section-label">Per-glyph diacritic nudges</div>
+          <div className="sc-section-label">Dịch dấu theo glyph</div>
           {diacriticComponents.length === 0 ? (
-            <p className="mm-note">Only a base component is present.</p>
+            <p className="mm-note">Chỉ có thành phần gốc.</p>
           ) : (
             diacriticComponents.map((component, index) => {
               const delta = deltas[component.base] ?? { x: 0, y: 0 };
@@ -358,7 +364,7 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
                   <div className="delta-head">
                     <span className="delta-name">{component.base}</span>
                     <span className="muted tabular">
-                      offset {formatNumber(component.xOffset ?? 0)}, {formatNumber(component.yOffset ?? 0)}
+                      lệch {formatNumber(component.xOffset ?? 0)}, {formatNumber(component.yOffset ?? 0)}
                     </span>
                   </div>
                   <div className="sc-row sc-row-tight">
@@ -392,11 +398,11 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
                         style={{ width: 56, height: 22 }}
                       />
                     </label>
-                    <div className="nudge-group" role="group" aria-label={`Nudge ${component.base}`}>
+                    <div className="nudge-group" role="group" aria-label={`Dịch ${component.base}`}>
                       <button
                         type="button"
                         disabled={busy}
-                        title="Move left 1"
+                        title="Sang trái 1"
                         onClick={() => handleDeltaChange(component.base, { x: delta.x - 1, y: delta.y })}
                         className="btn btn-ghost btn-icon"
                       >
@@ -405,7 +411,7 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
                       <button
                         type="button"
                         disabled={busy}
-                        title="Move right 1"
+                        title="Sang phải 1"
                         onClick={() => handleDeltaChange(component.base, { x: delta.x + 1, y: delta.y })}
                         className="btn btn-ghost btn-icon"
                       >
@@ -414,7 +420,7 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
                       <button
                         type="button"
                         disabled={busy}
-                        title="Move down 1"
+                        title="Xuống 1"
                         onClick={() => handleDeltaChange(component.base, { x: delta.x, y: delta.y - 1 })}
                         className="btn btn-ghost btn-icon"
                       >
@@ -423,7 +429,7 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
                       <button
                         type="button"
                         disabled={busy}
-                        title="Move up 1"
+                        title="Lên 1"
                         onClick={() => handleDeltaChange(component.base, { x: delta.x, y: delta.y + 1 })}
                         className="btn btn-ghost btn-icon"
                       >
@@ -436,7 +442,7 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
                       onClick={() => handleDeltaChange(component.base, { x: 0, y: 0 })}
                       className="btn btn-sm"
                     >
-                      Reset
+                      Đặt lại
                     </button>
                   </div>
                 </div>
@@ -444,7 +450,7 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
             })
           )}
           <p className="mm-note">
-            Deltas are stored per glyph in &lt;lib&gt; com.scctlm.componentDeltas and preserved on regeneration.
+            Độ lệch lưu theo từng glyph trong &lt;lib&gt; com.scctlm.componentDeltas và được giữ khi tạo lại.
           </p>
         </div>
       )}

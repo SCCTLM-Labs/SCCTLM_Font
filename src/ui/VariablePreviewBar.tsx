@@ -44,7 +44,7 @@ export function VariablePreviewBar({
     <div className="var-bar">
       <div className="var-bar-head">
         <div className="sc-row sc-row-tight">
-          <span className="var-bar-title">Variable preview</span>
+          <span className="var-bar-title">Xem trước Variable</span>
           {activeMasterLabel && (
             <span className="badge badge-muted mono">
               master: {activeMasterLabel}
@@ -66,7 +66,7 @@ export function VariablePreviewBar({
                   onSelectInstance?.(instance);
                 }}
               >
-                <option value="">Custom</option>
+                <option value="">Tùy chỉnh</option>
                 {instances.map((instance) => (
                   <option key={instance.name} value={instance.name}>
                     {instance.styleName || instance.name}
@@ -81,7 +81,7 @@ export function VariablePreviewBar({
             disabled={disabled}
             className={`btn btn-sm ${animating ? 'btn-amber' : 'btn-blue'}`}
           >
-            {animating ? '■ Stop bounce' : '▶ Play / bounce'}
+            {animating ? '■ Dừng' : '▶ Chạy thử'}
           </button>
         </div>
       </div>
@@ -105,7 +105,7 @@ export function VariablePreviewBar({
                   if (activeInstance) onSelectInstance?.(activeInstance);
                 }}
                 className="sc-range"
-                aria-label={`${axis.name} axis`}
+                aria-label={`Trục ${axis.name}`}
               />
               <input
                 type="number"

@@ -302,10 +302,10 @@ export function ExportModal({
   const localWarnings = useMemo(() => {
     const warnings: string[] = [];
     if (Object.keys(glyphs).length === 0) {
-      warnings.push('The workspace has no glyphs yet; save a .scctlm workspace first.');
+      warnings.push('Workspace chưa có glyph nào; hãy lưu workspace .scctlm trước.');
     }
     if (!glyphs['.notdef']) {
-      warnings.push('Missing .notdef glyph; the compiler will generate a fallback .notdef in memory.');
+      warnings.push('Thiếu glyph .notdef; trình biên dịch sẽ tạo .notdef dự phòng trong bộ nhớ.');
     }
     return warnings;
   }, [glyphs]);
@@ -317,16 +317,16 @@ export function ExportModal({
 
   const metadataErrors = useMemo(() => {
     const errors: string[] = [];
-    if (!metadata.familyName.trim()) errors.push('Family name is required.');
-    if (!metadata.styleName.trim()) errors.push('Style name is required.');
-    if (!parseVersion(metadata.version)) errors.push('Version must look like 1.000 or 1.2.');
+    if (!metadata.familyName.trim()) errors.push('Tên family là bắt buộc.');
+    if (!metadata.styleName.trim()) errors.push('Tên style là bắt buộc.');
+    if (!parseVersion(metadata.version)) errors.push('Phiên bản phải có dạng 1.000 hoặc 1.2.');
     if (!Number.isInteger(metadata.unitsPerEm) || metadata.unitsPerEm < 16 || metadata.unitsPerEm > 16384) {
-      errors.push('Units per em must be an integer between 16 and 16384.');
+      errors.push('UPM phải là số nguyên từ 16 đến 16384.');
     }
     if (!Number.isFinite(metadata.ascender) || !Number.isFinite(metadata.descender)) {
-      errors.push('Ascender and descender must be numbers.');
+      errors.push('Ascender và descender phải là số.');
     } else if (metadata.ascender <= metadata.descender) {
-      errors.push('Ascender must be greater than descender.');
+      errors.push('Ascender phải lớn hơn descender.');
     }
     return errors;
   }, [metadata]);
@@ -413,12 +413,12 @@ export function ExportModal({
     if (mode !== 'static') {
       const designErrors: string[] = [];
       if (!(designSpacePathValue || designSpacePath || '').trim()) {
-        designErrors.push('DesignSpace path is required for family/variable export.');
+        designErrors.push('Cần đường dẫn DesignSpace để xuất family/variable.');
       }
       setPreflight({ status: 'done', errors: designErrors, warnings: localWarnings });
       return;
     }
-    if (!ufoPath.trim()) localErrors.push('UFO project path is required.');
+    if (!ufoPath.trim()) localErrors.push('Cần đường dẫn dự án UFO.');
     if (!runner) {
       setPreflight({ status: 'unavailable', errors: localErrors, warnings: localWarnings });
       return;
@@ -434,7 +434,7 @@ export function ExportModal({
         .then((res) => {
           if (cancelled) return;
           const errors = [...res.errors];
-          if (!res.ok && errors.length === 0) errors.push(res.message ?? 'Pre-flight failed.');
+          if (!res.ok && errors.length === 0) errors.push(res.message ?? 'Kiểm tra trước thất bại.');
           setPreflight({
             status: 'done',
             errors,
@@ -482,19 +482,19 @@ export function ExportModal({
     if (!runner) {
       setStatus({
         kind: 'error',
-        message: 'Export requires the CEP Node runtime. Open this panel inside Adobe Illustrator.',
+        message: 'Xuất font cần CEP Node runtime. Hãy mở panel trong Adobe Illustrator.',
       });
       return;
     }
     if (mode === 'static') {
       const validation = [...metadataErrors];
-      if (!ufoPath.trim()) validation.push('UFO project path is required.');
-      if (!outPath.trim()) validation.push('Output .otf path is required.');
+      if (!ufoPath.trim()) validation.push('Cần đường dẫn dự án UFO.');
+      if (!outPath.trim()) validation.push('Cần đường dẫn xuất .otf.');
       if (validation.length > 0) {
         setStatus({ kind: 'error', message: validation.join(' ') });
         return;
       }
-      setStatus({ kind: 'running', message: `Compiling ${effectiveFamilyName} → ${outPath.trim()}…` });
+      setStatus({ kind: 'running', message: `Đang biên dịch ${effectiveFamilyName} → ${outPath.trim()}…` });
       setActionStatus({ kind: 'idle', message: '' });
       setLastResult(null);
       setLastFamilyResult(null);
@@ -517,16 +517,16 @@ export function ExportModal({
         setLastResult(result);
         if (result.ok) {
           setLastOutputPaths(result.outputPath ? [result.outputPath] : []);
-          const duration = typeof result.durationMs === 'number' ? ` in ${Math.round(result.durationMs)} ms` : '';
+          const duration = typeof result.durationMs === 'number' ? ` trong ${Math.round(result.durationMs)} ms` : '';
           setStatus({
             kind: 'success',
-            message: `Exported ${result.outputPath ?? outPath} — ${result.glyphCount ?? 0} glyph(s), ${result.kernPairs ?? 0} kern pair(s)${duration}.`,
+            message: `Đã xuất ${result.outputPath ?? outPath} — ${result.glyphCount ?? 0} glyph, ${result.kernPairs ?? 0} cặp kern${duration}.`,
           });
           onMetadataChange?.(mergeFontInfoMetadata(fontInfo, metadata));
           onExported?.(result);
           if (devBuild) setDevSuffix(allocateDevSuffix());
         } else {
-          setStatus({ kind: 'error', message: result.message ?? 'Export failed.' });
+          setStatus({ kind: 'error', message: result.message ?? 'Xuất thất bại.' });
         }
       } catch (err) {
         setStatus({
@@ -539,11 +539,11 @@ export function ExportModal({
 
     const designSpace = (designSpacePathValue || designSpacePath || '').trim();
     const validation = [...metadataErrors];
-    if (!designSpace) validation.push('DesignSpace path is required for family/variable export.');
-    if (mode === 'family' && !familyOutDir.trim()) validation.push('Family output directory is required.');
-    if (mode === 'variable' && !variableOutPath.trim()) validation.push('Variable .ttf output path is required.');
+    if (!designSpace) validation.push('Cần đường dẫn DesignSpace để xuất family/variable.');
+    if (mode === 'family' && !familyOutDir.trim()) validation.push('Cần thư mục xuất family.');
+    if (mode === 'variable' && !variableOutPath.trim()) validation.push('Cần đường dẫn xuất Variable .ttf.');
     if (mode === 'variable' && exportCff2 && !cff2OutPath.trim()) {
-      validation.push('CFF2 .otf output path is required when CFF2 export is enabled.');
+      validation.push('Cần đường dẫn xuất CFF2 .otf khi bật xuất CFF2.');
     }
     if (validation.length > 0) {
       setStatus({ kind: 'error', message: validation.join(' ') });
@@ -553,8 +553,8 @@ export function ExportModal({
       kind: 'running',
       message:
         mode === 'family'
-          ? `Compiling ${effectiveFamilyName} family → ${familyOutDir.trim()}…`
-          : `Compiling ${effectiveFamilyName} variable font → ${variableOutPath.trim()}…`,
+          ? `Đang biên dịch family ${effectiveFamilyName} → ${familyOutDir.trim()}…`
+          : `Đang biên dịch variable font ${effectiveFamilyName} → ${variableOutPath.trim()}…`,
     });
     setActionStatus({ kind: 'idle', message: '' });
     setLastResult(null);
@@ -581,17 +581,17 @@ export function ExportModal({
         if (result.ok) {
           const outputs = result.outputs.map((entry) => entry.outputPath);
           setLastOutputPaths(outputs);
-          const duration = typeof result.durationMs === 'number' ? ` in ${Math.round(result.durationMs)} ms` : '';
+          const duration = typeof result.durationMs === 'number' ? ` trong ${Math.round(result.durationMs)} ms` : '';
           setStatus({
             kind: 'success',
-            message: `Exported ${outputs.length} Static CFF v1 .otf instance(s)${
-              result.synthesizedDefault ? ' (auto-synthesized default master)' : ''
+            message: `Đã xuất ${outputs.length} instance OTF CFF v1 tĩnh${
+              result.synthesizedDefault ? ' (tự tạo master mặc định)' : ''
             }${duration}: ${result.outputs.map((entry) => entry.styleName).join(', ')}.`,
           });
           onMetadataChange?.(mergeFontInfoMetadata(fontInfo, metadata));
           if (devBuild) setDevSuffix(allocateDevSuffix());
         } else {
-          setStatus({ kind: 'error', message: result.message ?? 'Family export failed.' });
+          setStatus({ kind: 'error', message: result.message ?? 'Xuất family thất bại.' });
         }
       } else {
         const result = await runner.compileVariable({
@@ -614,17 +614,17 @@ export function ExportModal({
             (path): path is string => typeof path === 'string' && path.length > 0,
           );
           setLastOutputPaths(paths);
-          const duration = typeof result.durationMs === 'number' ? ` in ${Math.round(result.durationMs)} ms` : '';
+          const duration = typeof result.durationMs === 'number' ? ` trong ${Math.round(result.durationMs)} ms` : '';
           setStatus({
             kind: 'success',
-            message: `Exported Variable Font (${result.tables?.filter((tag) => ['fvar', 'STAT', 'gvar', 'CFF2', 'HVAR'].includes(tag)).join(', ')}) ${
-              result.synthesizedDefault ? 'with auto-synthesized default master ' : ''
+            message: `Đã xuất Variable Font (${result.tables?.filter((tag) => ['fvar', 'STAT', 'gvar', 'CFF2', 'HVAR'].includes(tag)).join(', ')}) ${
+              result.synthesizedDefault ? 'với master mặc định tự tạo ' : ''
             }${duration}.`,
           });
           onMetadataChange?.(mergeFontInfoMetadata(fontInfo, metadata));
           if (devBuild) setDevSuffix(allocateDevSuffix());
         } else {
-          setStatus({ kind: 'error', message: result.message ?? 'Variable export failed.' });
+          setStatus({ kind: 'error', message: result.message ?? 'Xuất variable thất bại.' });
         }
       }
     } catch (err) {
@@ -664,14 +664,14 @@ export function ExportModal({
     setOutPathTouched(false);
     setStatus({
       kind: 'info',
-      message: `Dev Test Build ready with family "${metadata.familyName.trim() || 'SCCTLM Font'} ${suffix}". Click Export .otf to write an unlocked test build.`,
+      message: `Bản test nhanh (Dev) đã sẵn sàng với family "${metadata.familyName.trim() || 'SCCTLM Font'} ${suffix}". Bấm Xuất .otf để ghi bản test chưa khóa.`,
     });
   }, [metadata.familyName]);
 
   const handleIncrementFileName = useCallback(() => {
     setOutPath((prev) => incrementOutPath(prev.trim()));
     setOutPathTouched(true);
-    setStatus({ kind: 'info', message: 'New output file name selected. Click Export .otf to retry.' });
+    setStatus({ kind: 'info', message: 'Đã chọn tên tệp xuất mới. Bấm Xuất .otf để thử lại.' });
   }, []);
 
   const handleOpenOutputFolder = useCallback(async () => {
@@ -681,13 +681,13 @@ export function ExportModal({
       lastFamilyResult?.outputs[0]?.outputPath ??
       (mode === 'variable' ? variableOutPath.trim() : mode === 'family' ? familyOutDir.trim() : outPath.trim());
     if (!osActions) {
-      setActionStatus({ kind: 'error', message: 'Opening folders requires the CEP Node runtime inside Illustrator.' });
+      setActionStatus({ kind: 'error', message: 'Mở thư mục cần CEP Node runtime trong Illustrator.' });
       return;
     }
-    setActionStatus({ kind: 'running', message: 'Opening output folder…' });
+    setActionStatus({ kind: 'running', message: 'Đang mở thư mục xuất…' });
     try {
       const res = await osActions.openOutputFolder(target);
-      setActionStatus({ kind: 'info', message: `Opened ${res.targetPath} in Explorer.` });
+      setActionStatus({ kind: 'info', message: `Đã mở ${res.targetPath} trong Explorer.` });
     } catch (err) {
       setActionStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
     }
@@ -699,13 +699,13 @@ export function ExportModal({
       lastResult?.outputPath ??
       (mode === 'variable' ? variableOutPath.trim() : outPath.trim());
     if (!osActions) {
-      setActionStatus({ kind: 'error', message: 'Font preview requires the CEP Node runtime inside Illustrator.' });
+      setActionStatus({ kind: 'error', message: 'Xem trước font cần CEP Node runtime trong Illustrator.' });
       return;
     }
-    setActionStatus({ kind: 'running', message: 'Opening Font Viewer…' });
+    setActionStatus({ kind: 'running', message: 'Đang mở Font Viewer…' });
     try {
       const res = await osActions.previewInFontViewer(target);
-      setActionStatus({ kind: 'info', message: `Opened ${res.targetPath} in Font Viewer.` });
+      setActionStatus({ kind: 'info', message: `Đã mở ${res.targetPath} trong Font Viewer.` });
     } catch (err) {
       setActionStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
     }
@@ -738,25 +738,25 @@ export function ExportModal({
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Export static OTF"
+      aria-label="Xuất OTF tĩnh"
     >
       <div className="modal-dialog">
         <header className="modal-head">
           <div className="modal-head-main">
             <h2 className="modal-title">
               {mode === 'static'
-                ? 'Export Static .otf'
+                ? 'Xuất .otf tĩnh'
                 : mode === 'family'
-                  ? 'Export Static .otf Family'
-                  : 'Export Variable Font'}
-              <span className="badge badge-muted">Font compiler</span>
+                  ? 'Xuất family .otf tĩnh'
+                  : 'Xuất Variable Font'}
+              <span className="badge badge-muted">Trình biên dịch font</span>
             </h2>
             <p className="modal-subtitle">
               {mode === 'static'
-                ? 'Compiles the UFO v3 workspace with a local fontTools + ufo2ft sidecar (CFF cubic Bézier, GPOS kern/mark/mkmk, GSUB ccmp, Vietnamese-safe vertical metrics).'
+                ? 'Biên dịch workspace UFO v3 bằng sidecar fontTools + ufo2ft cục bộ (CFF Bézier bậc ba, GPOS kern/mark/mkmk, GSUB ccmp, metric dọc an toàn tiếng Việt).'
                 : mode === 'family'
-                  ? 'Instantiates every named DesignSpace instance via ufoProcessor + fontMath and compiles each to a true Static CFF v1 .otf via ufo2ft.compileOTF().'
-                  : 'Compiles the DesignSpace with ufo2ft: Variable .ttf (gvar, default) plus optional Variable .otf (CFF2), emitting fvar, STAT and HVAR. Missing default master (Regular 400) is synthesized automatically.'}
+                  ? 'Khởi tạo từng instance DesignSpace có tên qua ufoProcessor + fontMath và biên dịch thành .otf CFF v1 tĩnh bằng ufo2ft.compileOTF().'
+                  : 'Biên dịch DesignSpace bằng ufo2ft: Variable .ttf (gvar, mặc định) và tùy chọn Variable .otf (CFF2), xuất fvar, STAT và HVAR. Master mặc định (Regular 400) thiếu sẽ được tự tạo.'}
             </p>
           </div>
           <button
@@ -764,17 +764,17 @@ export function ExportModal({
             onClick={onClose}
             disabled={running}
             className="btn btn-sm"
-            aria-label="Close export dialog"
+            aria-label="Đóng hộp thoại xuất"
           >
-            Close
+            Đóng
           </button>
         </header>
 
-        <div className="export-tabs" role="tablist" aria-label="Export format">
+        <div className="export-tabs" role="tablist" aria-label="Định dạng xuất">
           {(
             [
-              ['static', 'Static OTF', 'Single master'],
-              ['family', 'Static Family', 'All instances'],
+              ['static', 'OTF tĩnh', 'Một master'],
+              ['family', 'Family tĩnh', 'Tất cả instance'],
               ['variable', 'Variable Font', '.ttf gvar + .otf CFF2'],
             ] as Array<[ExportMode, string, string]>
           ).map(([value, label, sublabel]) => (
@@ -799,26 +799,26 @@ export function ExportModal({
         </div>
         {mode !== 'static' && (
           <p className="export-note">
-            {axes.length} axis(es) · {instances.length} named instance(s)
+            {axes.length} trục · {instances.length} instance có tên
             {instances.length > 0 ? `: ${instances.map((instance) => instance.styleName || instance.name).join(', ')}` : ''}
           </p>
         )}
 
         {!runner && (
           <p className="export-status is-error" style={{ color: 'var(--warn)' }}>
-            The compiler sidecar requires the CEP Node runtime. Open this panel inside Adobe Illustrator
-            (and build the sidecar with compiler/build-exe.ps1 on Windows or compiler/build-mac.sh on macOS).
+            Sidecar biên dịch cần CEP Node runtime. Hãy mở panel trong Adobe Illustrator
+            (và build sidecar bằng compiler/build-exe.ps1 trên Windows hoặc compiler/build-mac.sh trên macOS).
           </p>
         )}
 
         <section className="export-section">
           <div className="export-section-head">
-            <h3 className="sc-section-label">Font metadata</h3>
-            <span className="badge badge-muted">Naming + metrics</span>
+            <h3 className="sc-section-label">Metadata font</h3>
+            <span className="badge badge-muted">Đặt tên + metric</span>
           </div>
           <div className="sc-grid-2">
             <label className="field">
-              <span className="field-label">Family Name</span>
+              <span className="field-label">Tên family</span>
               <input
                 value={metadata.familyName}
                 onChange={(e) => updateMetadata({ familyName: e.target.value })}
@@ -826,7 +826,7 @@ export function ExportModal({
               />
             </label>
             <label className="field">
-              <span className="field-label">Style Name</span>
+              <span className="field-label">Tên style</span>
               <input
                 value={metadata.styleName}
                 onChange={(e) => updateMetadata({ styleName: e.target.value })}
@@ -834,7 +834,7 @@ export function ExportModal({
               />
             </label>
             <label className="field">
-              <span className="field-label">Version</span>
+              <span className="field-label">Phiên bản</span>
               <input
                 value={metadata.version}
                 onChange={(e) => updateMetadata({ version: e.target.value })}
@@ -843,7 +843,7 @@ export function ExportModal({
               />
             </label>
             <label className="field">
-              <span className="field-label">Designer</span>
+              <span className="field-label">Nhà thiết kế</span>
               <input
                 value={metadata.designer}
                 onChange={(e) => updateMetadata({ designer: e.target.value })}
@@ -851,7 +851,7 @@ export function ExportModal({
               />
             </label>
             <label className="field" style={{ gridColumn: '1 / -1' }}>
-              <span className="field-label">Copyright</span>
+              <span className="field-label">Bản quyền</span>
               <input
                 value={metadata.copyright}
                 onChange={(e) => updateMetadata({ copyright: e.target.value })}
@@ -899,8 +899,8 @@ export function ExportModal({
 
         <section className="export-section">
           <div className="export-section-head">
-            <h3 className="sc-section-label">Vertical metrics preview</h3>
-            <span className="badge badge-green">USE_TYPO_METRICS bit set</span>
+            <h3 className="sc-section-label">Xem trước metric dọc</h3>
+            <span className="badge badge-green">Đã bật USE_TYPO_METRICS</span>
           </div>
           <div className="export-metrics">
             <span>yMax: {previewMetrics.yMax.toFixed(1)}</span>
@@ -909,14 +909,14 @@ export function ExportModal({
             <span>usWinDescent: {previewMetrics.usWinDescent}</span>
           </div>
           <p className="export-note">
-            Computed from the actual glyph bounding box (including component-based stacked accents)
-            plus {previewMetrics.padding} units padding; sTypoAscender/Descender and hhea stay aligned.
+            Tính từ bounding box thực của glyph (kể cả dấu xếp chồng từ thành phần)
+            cộng {previewMetrics.padding} đơn vị đệm; sTypoAscender/Descender và hhea luôn đồng bộ.
           </p>
         </section>
 
         <section className="export-section">
           <div className="export-section-head">
-            <h3 className="sc-section-label">Windows export mode</h3>
+            <h3 className="sc-section-label">Chế độ xuất Windows</h3>
           </div>
           <label className={`dev-build-card ${devBuild ? 'is-on' : ''}`}>
             <input
@@ -926,9 +926,9 @@ export function ExportModal({
               onChange={(e) => handleToggleDevBuild(e.target.checked)}
             />
             <span className="dev-build-text">
-              <span className="dev-build-title">Dev Test Build (auto-incrementing family name)</span>
+              <span className="dev-build-title">Bản test nhanh (Dev) — tên family tự tăng</span>
               <span className="dev-build-sub">
-                Bypass Windows font locks and Illustrator&apos;s AdobeFnt*.lst cache for side-by-side kerning tests.
+                Bỏ qua khóa font Windows và cache AdobeFnt*.lst của Illustrator để test kerning song song.
               </span>
             </span>
           </label>
@@ -936,7 +936,7 @@ export function ExportModal({
             <div className="dev-build-body">
               <div className="sc-row" style={{ alignItems: 'flex-end' }}>
                 <label className="field">
-                  <span className="field-label">Family suffix</span>
+                  <span className="field-label">Hậu tố family</span>
                   <input
                     value={devSuffix}
                     onChange={(e) => {
@@ -952,15 +952,15 @@ export function ExportModal({
                   onClick={handleAdvanceDevSuffix}
                   className="btn btn-sm"
                 >
-                  Next suffix
+                  Hậu tố tiếp
                 </button>
                 <span className="fs-sm" style={{ paddingBottom: 3 }}>
-                  Exports as: <b>{effectiveFamilyName}</b>
+                  Xuất thành: <b>{effectiveFamilyName}</b>
                 </span>
               </div>
               <p className="export-note">
-                Versioned family names bypass Windows font locks and Illustrator&apos;s AdobeFnt*.lst cache
-                so kerning iterations stay side-by-side.
+                Tên family có phiên bản giúp tránh khóa font Windows và cache AdobeFnt*.lst của Illustrator
+                để các lần chỉnh kerning nằm cạnh nhau.
               </p>
             </div>
           )}
@@ -971,24 +971,24 @@ export function ExportModal({
               checked={useDocumentFonts}
               onChange={(e) => handleToggleDocumentFonts(e.target.checked)}
             />
-            Export into a Document Fonts folder
+            Xuất vào thư mục Document Fonts
           </label>
           {useDocumentFonts && (
             <p className="export-note" style={{ paddingLeft: 21 }}>
-              Writes into Document Fonts beside the project. Copy or point it next to your .ai document
-              to test live in Illustrator without a Windows font lock.
+              Ghi vào Document Fonts cạnh dự án. Sao chép hoặc trỏ thư mục này cạnh tài liệu .ai
+              để test trực tiếp trong Illustrator mà không gặp khóa font Windows.
             </p>
           )}
         </section>
 
         <section className="export-section">
           <div className="export-section-head">
-            <h3 className="sc-section-label">Project &amp; output</h3>
+            <h3 className="sc-section-label">Dự án &amp; đầu ra</h3>
           </div>
           {mode === 'static' ? (
             <>
               <label className="field">
-                <span className="field-label">UFO v3 project folder (.scctlm)</span>
+                <span className="field-label">Thư mục dự án UFO v3 (.scctlm)</span>
                 <input
                   value={ufoPath}
                   onChange={(e) => setUfoPath(e.target.value)}
@@ -997,7 +997,7 @@ export function ExportModal({
                 />
               </label>
               <label className="field">
-                <span className="field-label">Output .otf path</span>
+                <span className="field-label">Đường dẫn .otf đầu ra</span>
                 <input
                   value={outPath}
                   onChange={(e) => {
@@ -1012,7 +1012,7 @@ export function ExportModal({
           ) : (
             <>
               <label className="field">
-                <span className="field-label">DesignSpace v5 manifest (.designspace)</span>
+                <span className="field-label">Tệp DesignSpace v5 (.designspace)</span>
                 <input
                   value={designSpacePathValue}
                   onChange={(e) => setDesignSpacePathValue(e.target.value)}
@@ -1022,12 +1022,12 @@ export function ExportModal({
               </label>
               {onSaveProject && (
                 <p className="export-note">
-                  The current masters, groups and designspace are saved before compiling.
+                  Masters, groups và designspace hiện tại sẽ được lưu trước khi biên dịch.
                 </p>
               )}
               {mode === 'family' ? (
                 <label className="field">
-                  <span className="field-label">Output folder for family .otf instances</span>
+                  <span className="field-label">Thư mục xuất các instance .otf của family</span>
                   <input
                     value={familyOutDir}
                     onChange={(e) => setFamilyOutDir(e.target.value)}
@@ -1038,7 +1038,7 @@ export function ExportModal({
               ) : (
                 <>
                   <label className="field">
-                    <span className="field-label">Variable .ttf path (gvar, default)</span>
+                    <span className="field-label">Đường dẫn Variable .ttf (gvar, mặc định)</span>
                     <input
                       value={variableOutPath}
                       onChange={(e) => {
@@ -1056,11 +1056,11 @@ export function ExportModal({
                       checked={exportCff2}
                       onChange={(e) => setExportCff2(e.target.checked)}
                     />
-                    Also export Variable .otf (CFF2)
+                    Xuất thêm Variable .otf (CFF2)
                   </label>
                   {exportCff2 && (
                     <label className="field">
-                      <span className="field-label">Optional Variable CFF2 .otf path</span>
+                      <span className="field-label">Đường dẫn Variable CFF2 .otf (tùy chọn)</span>
                       <input
                         value={cff2OutPath}
                         onChange={(e) => {
@@ -1080,22 +1080,22 @@ export function ExportModal({
 
         <section className="export-section">
           <div className="export-section-head">
-            <h3 className="sc-section-label">Pre-flight checklist</h3>
+            <h3 className="sc-section-label">Kiểm tra trước khi xuất</h3>
             <button
               type="button"
               onClick={() => setPreflightNonce((n) => n + 1)}
               disabled={preflight.status === 'running' || !ufoPath.trim()}
               className="btn btn-sm"
             >
-              Re-run pre-flight
+              Kiểm tra lại
             </button>
           </div>
           {mode !== 'static' ? (
             <>
               <div className="preflight-status is-wait">
                 <span className="dot component" />
-                Each master UFO is pre-flighted inside compile-{mode === 'family' ? 'family' : 'variable'} before
-                any output is written. DesignSpace paths are validated against the project root.
+                Mỗi UFO master được kiểm tra bên trong compile-{mode === 'family' ? 'family' : 'variable'} trước khi
+                ghi đầu ra. Đường dẫn DesignSpace được đối chiếu với thư mục gốc dự án.
               </div>
             </>
           ) : (
@@ -1103,19 +1103,19 @@ export function ExportModal({
               {preflight.status === 'running' && (
                 <div className="preflight-status is-wait">
                   <span className="dot component" />
-                  Running pre-flight validation…
+                  Đang chạy kiểm tra trước…
                 </div>
               )}
               {preflight.status === 'unavailable' && (
                 <div className="preflight-status is-warn">
                   <span className="dot overridden" />
-                  Sidecar pre-flight unavailable without the CEP Node runtime; local warnings:
+                  Không có kiểm tra trước từ sidecar khi thiếu CEP Node runtime; cảnh báo cục bộ:
                 </div>
               )}
               {preflight.status === 'idle' && (
                 <div className="preflight-status">
                   <span className="dot empty" />
-                  Pre-flight runs automatically before export.
+                  Kiểm tra trước sẽ tự chạy trước khi xuất.
                 </div>
               )}
               {preflight.errors.length > 0 && (
@@ -1135,7 +1135,7 @@ export function ExportModal({
               {preflight.status === 'done' && preflight.errors.length === 0 && preflight.warnings.length === 0 && (
                 <div className="preflight-status is-pass">
                   <span className="dot direct" />
-                  Pre-flight checks passed.
+                  Kiểm tra trước đã đạt.
                 </div>
               )}
             </>
@@ -1151,12 +1151,12 @@ export function ExportModal({
               className="btn btn-primary btn-lg"
             >
               {running
-                ? 'Compiling…'
+                ? 'Đang biên dịch…'
                 : mode === 'static'
-                  ? 'Export .otf'
+                  ? 'Xuất .otf'
                   : mode === 'family'
-                    ? 'Export Family (.otf)'
-                    : 'Export Variable Font'}
+                    ? 'Xuất family (.otf)'
+                    : 'Xuất Variable Font'}
             </button>
             <button
               type="button"
@@ -1164,7 +1164,7 @@ export function ExportModal({
               disabled={!successOutput || !osActions || actionStatus.kind === 'running'}
               className="btn btn-sm"
             >
-              Open Output Folder
+              Mở thư mục
             </button>
             <button
               type="button"
@@ -1172,7 +1172,7 @@ export function ExportModal({
               disabled={!successOutput || !osActions || actionStatus.kind === 'running'}
               className="btn btn-blue btn-sm"
             >
-              Preview in Font Viewer
+              Xem trước font
             </button>
           </div>
           {status.kind !== 'idle' && status.message && (
@@ -1200,7 +1200,7 @@ export function ExportModal({
           {outputLocked && (
             <div className="export-lock-card">
               <p style={{ fontWeight: 600 }}>
-                The output file is locked (EBUSY/EACCES). Illustrator or Font Viewer is probably holding it.
+                Tệp đầu ra đang bị khóa (EBUSY/EACCES). Illustrator hoặc Font Viewer có thể đang giữ tệp.
               </p>
               {activeFailure?.suggestions && activeFailure.suggestions.length > 0 && (
                 <ul className="preflight-list is-warn" style={{ margin: 0 }}>
@@ -1215,14 +1215,14 @@ export function ExportModal({
                   onClick={handleDevRecovery}
                   className="btn btn-amber btn-sm"
                 >
-                  Export as Dev Test Build
+                  Xuất thành Bản test nhanh (Dev)
                 </button>
                 <button
                   type="button"
                   onClick={handleIncrementFileName}
                   className="btn btn-sm"
                 >
-                  Use New File Name
+                  Dùng tên tệp mới
                 </button>
               </div>
             </div>

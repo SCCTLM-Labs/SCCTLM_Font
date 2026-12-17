@@ -62,9 +62,9 @@ function describeError(err: unknown): string {
   if (err instanceof BridgeError) {
     switch (err.code) {
       case 'NO_DOCUMENT':
-        return 'Open an Illustrator document first.';
+        return 'Chưa mở tài liệu Illustrator. Hãy mở một tài liệu trước.';
       case 'DOCUMENT_CHANGED':
-        return 'The active Illustrator document changed. Click again after the panel reconnects.';
+        return 'Tài liệu Illustrator đang mở đã thay đổi. Bấm lại sau khi panel kết nối lại.';
       case 'TIMEOUT':
         return err.message;
       default:
@@ -150,7 +150,7 @@ export function App() {
   const [docInfo, setDocInfo] = useState<DocumentInfo | null>(null);
   const [status, setStatus] = useState<{ kind: 'info' | 'error'; message: string }>({
     kind: 'info',
-    message: client ? 'Connecting to Illustrator…' : 'Open this panel inside Adobe Illustrator to use the bridge.',
+    message: client ? 'Đang kết nối Illustrator…' : 'Mở panel trong Adobe Illustrator để dùng cầu nối.',
   });
   const [busy, setBusy] = useState(false);
   const [guides, setGuides] = useState<GuideLine[]>([]);
@@ -247,8 +247,8 @@ export function App() {
         setStatus({
           kind: 'info',
           message: res.document
-            ? `Connected to Illustrator ${res.version} — ${res.document.name}`
-            : `Connected to Illustrator ${res.version} — no document open`,
+            ? `Đã kết nối Illustrator ${res.version} — ${res.document.name}`
+            : `Đã kết nối Illustrator ${res.version} — chưa mở tài liệu`,
         });
       })
       .catch((err) => {
@@ -297,9 +297,9 @@ export function App() {
 
   const ensureStore = async (): Promise<UfoStore> => {
     const target = workspacePath.trim();
-    if (!target) throw new Error('Workspace path is empty.');
+    if (!target) throw new Error('Đường dẫn workspace đang trống.');
     const node = getCepNode();
-    if (!node) throw new Error('Workspace operations require the CEP Node runtime (open inside Illustrator).');
+    if (!node) throw new Error('Thao tác workspace cần CEP Node runtime (mở trong Illustrator).');
     if (storeRef.current) return storeRef.current;
     const fs = createCepFs(target);
     let store: UfoStore;
@@ -534,18 +534,18 @@ export function App() {
         const result = await action(fixer);
         refreshFixerFlags();
         if (!result.changed) {
-          setStatus({ kind: 'info', message: 'No compatibility changes were needed.' });
+          setStatus({ kind: 'info', message: 'Không cần thay đổi tương thích.' });
           return;
         }
         if (result.changedGroups) {
           setStatus({
             kind: 'info',
-            message: `Harmonized groups.plist across ${masterSnapshotsRef.current.length} masters. Snapshot saved for Undo.`,
+            message: `Đã đồng bộ groups.plist cho ${masterSnapshotsRef.current.length} master. Đã lưu snapshot để Hoàn tác.`,
           });
         } else {
           setStatus({
             kind: 'info',
-            message: `Compatibility fix updated ${result.changedGlyphs.length} glyph(s). Pre-flight snapshot saved for Undo.`,
+            message: `Đã sửa tương thích ${result.changedGlyphs.length} glyph. Đã lưu snapshot để Hoàn tác.`,
           });
         }
       });
@@ -580,7 +580,7 @@ export function App() {
     void run(async () => {
       if (await fixerRef.current?.undo()) {
         refreshFixerFlags();
-        setStatus({ kind: 'info', message: 'Restored the previous compatibility snapshot.' });
+        setStatus({ kind: 'info', message: 'Đã khôi phục snapshot tương thích trước đó.' });
       }
     });
   }, [refreshFixerFlags, run]);
@@ -588,7 +588,7 @@ export function App() {
     void run(async () => {
       if (await fixerRef.current?.redo()) {
         refreshFixerFlags();
-        setStatus({ kind: 'info', message: 'Re-applied the compatibility fix.' });
+        setStatus({ kind: 'info', message: 'Đã áp dụng lại bản sửa tương thích.' });
       }
     });
   }, [refreshFixerFlags, run]);
@@ -611,7 +611,7 @@ export function App() {
       const first = Object.keys(target.glyphs).sort()[0] ?? null;
       setLoadedGlyphName(first);
       setEditorGlyphName(first);
-      setStatus({ kind: 'info', message: `Switched active master to ${target.styleName || target.name}.` });
+      setStatus({ kind: 'info', message: `Đã chuyển master đang chọn sang ${target.styleName || target.name}.` });
     },
     [captureMasters, kerningStore],
   );
@@ -647,7 +647,7 @@ export function App() {
       setEditorGlyphName(first);
       setStatus({
         kind: 'info',
-        message: `Cloned "${activeMaster.styleName || activeMaster.name}" as master "${styleName}" (glyphs copied as a starting point).`,
+        message: `Đã nhân bản "${activeMaster.styleName || activeMaster.name}" thành master "${styleName}" (glyph được sao chép làm điểm khởi đầu).`,
       });
     },
     [captureMasters, designAxes, kerningStore],
@@ -674,7 +674,7 @@ export function App() {
         setLoadedGlyphName(first);
         setEditorGlyphName(first);
       }
-      setStatus({ kind: 'info', message: `Removed master "${name}".` });
+      setStatus({ kind: 'info', message: `Đã xóa master "${name}".` });
     },
     [captureMasters, kerningStore],
   );
@@ -717,10 +717,10 @@ export function App() {
 
   const handleSaveProject = useCallback(async (): Promise<void> => {
     const projectRoot = workspacePath.trim();
-    if (!projectRoot) throw new Error('Workspace path is empty.');
-    if (!getCepNode()) throw new Error('Saving project requires the CEP Node runtime (open inside Illustrator).');
+    if (!projectRoot) throw new Error('Đường dẫn workspace đang trống.');
+    if (!getCepNode()) throw new Error('Lưu dự án cần CEP Node runtime (mở trong Illustrator).');
     const current = masterSnapshotsRef.current;
-    if (current.length === 0) throw new Error('There are no masters to save.');
+    if (current.length === 0) throw new Error('Không có master nào để lưu.');
     const rootFs = createCepFs(projectRoot);
     const doc: DesignSpaceDocument = {
       formatVersion: '5.0',
@@ -778,17 +778,17 @@ export function App() {
     if (activeStore) storeRef.current = activeStore;
     setStatus({
       kind: 'info',
-      message: `Saved font.designspace + ${updatedMasters.length} master UFO(s) to ${projectRoot}`,
+      message: `Đã lưu font.designspace + ${updatedMasters.length} UFO master vào ${projectRoot}`,
     });
   }, [workspacePath, designAxes, designInstances, fontInfo, metrics.unitsPerEm, kerningStore]);
 
   const handleLoadProject = useCallback(async (): Promise<void> => {
     const projectRoot = workspacePath.trim();
-    if (!projectRoot) throw new Error('Workspace path is empty.');
-    if (!getCepNode()) throw new Error('Loading project requires the CEP Node runtime (open inside Illustrator).');
+    if (!projectRoot) throw new Error('Đường dẫn workspace đang trống.');
+    if (!getCepNode()) throw new Error('Mở dự án cần CEP Node runtime (mở trong Illustrator).');
     const rootFs = createCepFs(projectRoot);
     if (!(await rootFs.exists('font.designspace'))) {
-      throw new Error(`No font.designspace found in ${projectRoot}`);
+      throw new Error(`Không tìm thấy font.designspace trong ${projectRoot}`);
     }
     const doc = await readDesignSpace(rootFs, 'font.designspace');
     const loadedMasters: AppMaster[] = [];
@@ -813,7 +813,7 @@ export function App() {
       stores.set(source.name, store);
       libs.set(source.name, await store.loadLib());
     }
-    if (loadedMasters.length === 0) throw new Error('DesignSpace contains no sources.');
+    if (loadedMasters.length === 0) throw new Error('DesignSpace không có source nào.');
     setDesignAxes(doc.axes.map((axis) => ({ ...axis })));
     setDesignInstances(
       doc.instances.map((instance) => ({ ...instance, location: { ...instance.location } })),
@@ -840,16 +840,16 @@ export function App() {
     setEditorGlyphName(first);
     setStatus({
       kind: 'info',
-      message: `Loaded font.designspace + ${loadedMasters.length} master(s) from ${projectRoot}`,
+      message: `Đã mở font.designspace + ${loadedMasters.length} master từ ${projectRoot}`,
     });
   }, [workspacePath, kerningStore]);
 
   const handleHighlightInAi = useCallback(
     (glyphName: string) =>
       run(async () => {
-        if (!client) throw new Error('Highlighting requires the Illustrator bridge.');
+        if (!client) throw new Error('Cần cầu nối Illustrator để đánh dấu lỗi.');
         const activeGlyph = glyphs[glyphName];
-        if (!activeGlyph) throw new Error(`Glyph "${glyphName}" is empty in the active master.`);
+        if (!activeGlyph) throw new Error(`Glyph "${glyphName}" trống trong master đang chọn.`);
         const payload = buildMismatchHighlightPayload(
           glyphName,
           activeGlyph,
@@ -864,7 +864,7 @@ export function App() {
         });
         setStatus({
           kind: 'info',
-          message: `Highlighted ${res.contourCount} mismatch contour(s) on ${res.layerName} (${res.artboardName}).`,
+          message: `Đã đánh dấu ${res.contourCount} đường bao lệch trên ${res.layerName} (${res.artboardName}).`,
         });
       }),
     [client, glyphs, compatibilityReport, metrics.unitsPerEm, metrics.aiEmSize, run],
@@ -903,7 +903,7 @@ export function App() {
         setBridgeWarnings(res.warnings);
       }
       const unit = sourceUnits[selectedUnit] ?? sourceUnits[0];
-      if (!unit) throw new Error('Select artwork in Illustrator first (PathItem, CompoundPathItem or GroupItem).');
+      if (!unit) throw new Error('Hãy chọn nét vẽ trong Illustrator trước (PathItem, CompoundPathItem hoặc GroupItem).');
       const built = buildDirectGlyphFromPreset(unit, entry, metrics);
       await persistGlyphs([built.glyph]);
       updateGlyphs((prev) => ({ ...prev, [built.glyph.name]: built.glyph }));
@@ -912,7 +912,7 @@ export function App() {
       setBridgeWarnings((prev) => [...new Set([...prev, ...built.warnings])]);
       setStatus({
         kind: 'info',
-        message: `Assigned "${built.glyph.name}" from Illustrator selection as direct Mode A outlines.`,
+        message: `Đã gán "${built.glyph.name}" từ vùng chọn Illustrator thành outline Mode A trực tiếp.`,
       });
     });
 
@@ -927,7 +927,7 @@ export function App() {
       const importWarnings = res.warnings;
       const result = buildDirectGlyphsFromUnits(res.units, sequence, metrics);
       if (result.glyphs.length === 0) {
-        throw new Error('No glyphs were assigned: select artwork and enter a matching character sequence.');
+        throw new Error('Chưa gán glyph nào: hãy chọn nét vẽ và nhập chuỗi ký tự khớp.');
       }
       await persistGlyphs(result.glyphs);
       updateGlyphs((prev) => {
@@ -940,7 +940,7 @@ export function App() {
       setBridgeWarnings([...new Set([...importWarnings, ...result.warnings])]);
       setStatus({
         kind: 'info',
-        message: `Batch assigned ${result.glyphs.length} glyph(s) row-by-row from the Illustrator selection.`,
+        message: `Đã gán hàng loạt ${result.glyphs.length} glyph theo từng hàng từ vùng chọn Illustrator.`,
       });
     });
 
@@ -951,9 +951,9 @@ export function App() {
       const doc = await store.toDocument();
       updateGlyphs(glyphMapFromList(doc.glyphs));
       setBridgeWarnings(result.warnings);
-      const parts = [`Generated ${result.savedNames.length} Vietnamese component glyph(s)`];
-      if (result.preservedDirect.length > 0) parts.push(`preserved ${result.preservedDirect.length} direct glyph(s)`);
-      if (result.skipped.length > 0) parts.push(`skipped ${result.skipped.length} (see warnings)`);
+      const parts = [`Đã tạo ${result.savedNames.length} glyph thành phần Tiếng Việt`];
+      if (result.preservedDirect.length > 0) parts.push(`giữ nguyên ${result.preservedDirect.length} glyph trực tiếp`);
+      if (result.skipped.length > 0) parts.push(`bỏ qua ${result.skipped.length} (xem cảnh báo)`);
       setStatus({ kind: 'info', message: `${parts.join(', ')}.` });
     });
 
@@ -965,17 +965,17 @@ export function App() {
       await persistGlyphs([decomposed]);
       updateGlyphs((prev) => ({ ...prev, [decomposed.name]: decomposed }));
       setEditorGlyphName(name);
-      setStatus({ kind: 'info', message: `Decomposed "${name}" to direct Mode A outlines.` });
+      setStatus({ kind: 'info', message: `Đã tách "${name}" thành outline Mode A trực tiếp.` });
     });
 
   const handleSendToAI = (name: string) =>
     run(async () => {
       if (!client) return;
       const glyph = glyphs[name];
-      if (!glyph) throw new Error(`Glyph "${name}" is empty; assign or generate it first.`);
+      if (!glyph) throw new Error(`Glyph "${name}" trống; hãy gán hoặc tạo trước.`);
       const flattenWarnings: string[] = [];
       const contours = flattenGlyphContours(glyph, glyphs, flattenWarnings);
-      if (contours.length === 0) throw new Error(`Glyph "${name}" has no outline to draw.`);
+      if (contours.length === 0) throw new Error(`Glyph "${name}" không có outline để vẽ.`);
       const res = await client.drawGlyph({
         glyph: {
           name: glyph.name,
@@ -993,7 +993,7 @@ export function App() {
       setBridgeWarnings([...new Set([...flattenWarnings, ...res.warnings])]);
       setStatus({
         kind: 'info',
-        message: `Drew ${res.glyphName} onto ${res.artboardName} (${res.contourCount} contour(s), ${res.pointCount} point(s)).`,
+        message: `Đã vẽ ${res.glyphName} lên ${res.artboardName} (${res.contourCount} đường bao, ${res.pointCount} điểm).`,
       });
     });
 
@@ -1018,8 +1018,8 @@ export function App() {
         kind: 'info',
         message:
           res.created.length > 0
-            ? `Created guides: ${res.created.join(', ')}`
-            : 'All SCCTLM_Guides guides already exist.',
+            ? `Đã tạo guides: ${res.created.join(', ')}`
+            : 'Các guide SCCTLM_Guides đã tồn tại đầy đủ.',
       });
     });
 
@@ -1033,24 +1033,24 @@ export function App() {
       setSelectedUnit(0);
       setLoadedGlyphName(null);
       const combined = [...res.warnings];
-      if (res.units.length === 0) combined.push('No importable path, compound path or group found in the selection.');
+      if (res.units.length === 0) combined.push('Không tìm thấy path, compound path hoặc group nào trong vùng chọn.');
       setBridgeWarnings(combined);
       setStatus({
         kind: 'info',
-        message: `Selected ${res.selectionCount} item(s); extracted ${res.units.length} glyph unit(s).`,
+        message: `Đã chọn ${res.selectionCount} mục; trích xuất ${res.units.length} đơn vị glyph.`,
       });
     });
 
   const handleSave = () =>
     run(async () => {
       const target = workspacePath.trim();
-      if (!target) throw new Error('Workspace path is empty.');
+      if (!target) throw new Error('Đường dẫn workspace đang trống.');
       const node = getCepNode();
-      if (!node) throw new Error('Saving requires the CEP Node runtime (open inside Illustrator).');
+      if (!node) throw new Error('Lưu cần CEP Node runtime (mở trong Illustrator).');
       const merged: Record<string, UfoGlyph> = { ...glyphs };
       if (loadedGlyph) merged[loadedGlyph.name] = loadedGlyph;
       const all = Object.values(merged);
-      if (all.length === 0) throw new Error('Nothing to save: import a glyph or load a workspace first.');
+      if (all.length === 0) throw new Error('Chưa có gì để lưu: hãy nhập glyph hoặc mở workspace trước.');
       const fs = createCepFs(target);
       const baseInfo = defaultFontInfo(metrics);
       const info: FontInfo = {
@@ -1078,15 +1078,15 @@ export function App() {
       kerningStore.consumeDirtyGlyphs();
       setLoadedGlyphName(loadedGlyph ? loadedGlyph.name : null);
       setEditorGlyphName(loadedGlyph ? loadedGlyph.name : null);
-      setStatus({ kind: 'info', message: `Saved ${all.length} glyph(s) to ${target}` });
+      setStatus({ kind: 'info', message: `Đã lưu ${all.length} glyph vào ${target}` });
     });
 
   const handleLoad = () =>
     run(async () => {
       const target = workspacePath.trim();
-      if (!target) throw new Error('Workspace path is empty.');
+      if (!target) throw new Error('Đường dẫn workspace đang trống.');
       const node = getCepNode();
-      if (!node) throw new Error('Loading requires the CEP Node runtime (open inside Illustrator).');
+      if (!node) throw new Error('Mở cần CEP Node runtime (mở trong Illustrator).');
       const fs = createCepFs(target);
       const store = await UfoStore.open(fs);
       storeRef.current = store;
@@ -1115,7 +1115,7 @@ export function App() {
         }
       }
       setBridgeWarnings([]);
-      setStatus({ kind: 'info', message: `Loaded ${doc.glyphs.length} glyph(s) from ${target}` });
+      setStatus({ kind: 'info', message: `Đã mở ${doc.glyphs.length} glyph từ ${target}` });
     });
 
   const buttonsDisabled = busy || !client;
@@ -1124,10 +1124,10 @@ export function App() {
   const exportLabel = fontInfo.familyName;
 
   const tabs: Array<{ id: typeof activeTab; label: string; count?: number }> = [
-    { id: 'glyphs', label: 'Glyphs', count: glyphCount },
-    { id: 'proofing', label: 'Proofing' },
+    { id: 'glyphs', label: 'Ký tự', count: glyphCount },
+    { id: 'proofing', label: 'Soi & Kerning' },
     { id: 'masters', label: 'Masters', count: masterSnapshots.length },
-    { id: 'workspace', label: 'Workspace' },
+    { id: 'workspace', label: 'Dự án' },
   ];
 
   const renderTabIcon = (id: typeof activeTab) => {
@@ -1184,15 +1184,15 @@ export function App() {
         {version && <span className="version-chip">AI {version}</span>}
         <span
           className={`status-dot ${status.kind === 'error' ? 'is-error' : client ? 'is-on' : ''}`}
-          title={client ? (docInfo ? `Connected — ${docInfo.name}` : 'Connected — no document') : 'Not inside Illustrator'}
+          title={client ? (docInfo ? `Đã kết nối — ${docInfo.name}` : 'Đã kết nối — chưa mở tài liệu') : 'Ngoài Illustrator'}
         />
         <span className="doc-chip">
           {docInfo ? (
             <>
-              <span className="muted">Doc</span> <b>{docInfo.name}</b>
+              <span className="muted">Tài liệu</span> <b>{docInfo.name}</b>
             </>
           ) : (
-            <span>No document</span>
+            <span>Chưa mở tài liệu</span>
           )}
         </span>
       </header>
@@ -1207,7 +1207,7 @@ export function App() {
           className="sc-select ws-master"
           value={activeMasterName}
           onChange={(e) => handleSwitchMaster(e.target.value)}
-          aria-label="Active master"
+          aria-label="Master đang chọn"
           disabled={busy}
         >
           {masterSnapshots.map((master) => (
@@ -1217,7 +1217,7 @@ export function App() {
           ))}
         </select>
         <span className="ws-metric">
-          {glyphCount} glyph(s) · {kernRowCount} kern row(s)
+          {glyphCount} glyph · {kernRowCount} dòng kern
         </span>
         <span className="bar-spacer" />
         <button
@@ -1226,11 +1226,11 @@ export function App() {
           onClick={() => setExportOpen(true)}
           disabled={busy}
         >
-          Export…
+          Xuất font…
         </button>
       </div>
 
-      <nav className="tabs" role="tablist" aria-label="SCCTLM Font workspaces">
+      <nav className="tabs" role="tablist" aria-label="Không gian làm việc SCCTLM Font">
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -1248,10 +1248,10 @@ export function App() {
       </nav>
 
       {activeTab === 'glyphs' && (
-        <div className="glyphs-workspace" role="tabpanel" aria-label="Glyphs workspace">
+        <div className="glyphs-workspace" role="tabpanel" aria-label="Không gian Ký tự">
           <section className="sc-card bridge-panel glyphs-bridge">
             <div className="sc-card-head">
-              <h2 className="sc-card-title">Illustrator bridge</h2>
+              <h2 className="sc-card-title">Cầu nối Illustrator</h2>
               {docInfo ? (
                 <span className="badge badge-green">
                   <span className="dot direct" />
@@ -1260,7 +1260,7 @@ export function App() {
               ) : (
                 <span className="badge badge-muted">
                   <span className="dot empty" />
-                  No document
+                  Chưa mở tài liệu
                 </span>
               )}
             </div>
@@ -1272,7 +1272,7 @@ export function App() {
                   disabled={buttonsDisabled}
                   className="btn"
                 >
-                  Create Guides
+                  Tạo Guides
                 </button>
                 <button
                   type="button"
@@ -1280,12 +1280,12 @@ export function App() {
                   disabled={buttonsDisabled}
                   className="btn btn-blue"
                 >
-                  Import Selected Glyph (Test)
+                  Lấy nét đang chọn
                 </button>
               </div>
               <div className="sc-grid-2">
                 <label className="field">
-                  <span className="field-label">Glyph name</span>
+                  <span className="field-label">Tên glyph</span>
                   <input
                     value={glyphName}
                     onChange={(e) => setGlyphName(e.target.value)}
@@ -1305,7 +1305,7 @@ export function App() {
               </div>
               {units.length > 1 && (
                 <label className="field">
-                  <span className="field-label">Selected glyph unit</span>
+                  <span className="field-label">Đơn vị glyph đang chọn</span>
                   <select
                     value={selectedUnit}
                     onChange={(e) => setSelectedUnit(Number(e.target.value))}
@@ -1314,8 +1314,7 @@ export function App() {
                     {units.map((unit, index) => (
                       <option key={index} value={index}>
                         #{index + 1} {unit.kind}
-                        {unit.name ? ` — ${unit.name}` : ''} ({unit.contours.length} contour
-                        {unit.contours.length === 1 ? '' : 's'})
+                        {unit.name ? ` — ${unit.name}` : ''} ({unit.contours.length} đường bao)
                       </option>
                     ))}
                   </select>
@@ -1323,7 +1322,7 @@ export function App() {
               )}
               {guides.length > 0 && (
                 <p className="guides-summary">
-                  Guides: {guides.map((g) => g.name).join(', ')} · scale {metrics.scale.toFixed(2)} · baseline {metrics.baselineY}
+                  Guides: {guides.map((g) => g.name).join(', ')} · tỉ lệ {metrics.scale.toFixed(2)} · baseline {metrics.baselineY}
                 </p>
               )}
             </div>
@@ -1348,7 +1347,7 @@ export function App() {
 
           <section className="sc-card glyphs-outline">
             <div className="sc-card-head">
-              <h2 className="sc-card-title">Outline preview</h2>
+              <h2 className="sc-card-title">Xem trước outline</h2>
               {loadedGlyph && <span className="badge badge-muted mono">{loadedGlyph.name}</span>}
             </div>
             <OutlinePreview glyph={loadedGlyph} />
@@ -1364,17 +1363,17 @@ export function App() {
       )}
 
       {activeTab === 'proofing' && (
-        <div className="app-panel" role="tabpanel" aria-label="Proofing and kerning workspace">
+        <div className="app-panel" role="tabpanel" aria-label="Không gian Soi & Kerning">
           <section className="sc-card">
             <div className="sc-card-head">
-              <h2 className="sc-card-title">Proofing &amp; kerning</h2>
+              <h2 className="sc-card-title">Soi &amp; Kerning</h2>
               <span className="ws-metric">
-                {glyphCount} glyph(s) · {kernRowCount} kern row(s)
+                {glyphCount} glyph · {kernRowCount} dòng kern
               </span>
             </div>
             <div className="proofing-toolbar">
               <label className="field">
-                <span className="field-label">Font size</span>
+                <span className="field-label">Cỡ chữ</span>
                 <input
                   type="number"
                   min={8}
@@ -1399,7 +1398,7 @@ export function App() {
                 </select>
               </label>
               <label className="field">
-                <span className="field-label">Line height</span>
+                <span className="field-label">Giãn dòng</span>
                 <input
                   type="number"
                   min={0.8}
@@ -1421,15 +1420,15 @@ export function App() {
                 />
               </label>
               <div className="field">
-                <span className="field-label">Mode</span>
-                <div className="seg seg-sm" role="group" aria-label="Proofing mode">
+                <span className="field-label">Chế độ</span>
+                <div className="seg seg-sm" role="group" aria-label="Chế độ soi chữ">
                   <button
                     type="button"
                     className={`seg-btn ${proofingMode === 'paragraph' ? 'on' : ''}`}
                     aria-pressed={proofingMode === 'paragraph'}
                     onClick={() => setProofingMode('paragraph')}
                   >
-                    Paragraph
+                    Đoạn văn
                   </button>
                   <button
                     type="button"
@@ -1442,15 +1441,15 @@ export function App() {
                 </div>
               </div>
               <div className="field">
-                <span className="field-label">Proofing surface</span>
-                <div className="seg seg-sm" role="group" aria-label="Proofing surface">
+                <span className="field-label">Nền soi chữ</span>
+                <div className="seg seg-sm" role="group" aria-label="Nền soi chữ">
                   <button
                     type="button"
                     className={`seg-btn ${proofingTheme === 'dark' ? 'on' : ''}`}
                     aria-pressed={proofingTheme === 'dark'}
                     onClick={() => setProofingTheme('dark')}
                   >
-                    Dark
+                    Tối
                   </button>
                   <button
                     type="button"
@@ -1458,7 +1457,7 @@ export function App() {
                     aria-pressed={proofingTheme === 'light'}
                     onClick={() => setProofingTheme('light')}
                   >
-                    Light
+                    Sáng
                   </button>
                 </div>
               </div>
@@ -1521,7 +1520,7 @@ export function App() {
       )}
 
       {activeTab === 'masters' && (
-        <div className="app-panel" role="tabpanel" aria-label="Masters and variable axes workspace">
+        <div className="app-panel" role="tabpanel" aria-label="Không gian Masters và trục biến thiên">
           <MastersManager
             axes={designAxes}
             masters={masterSnapshots.map((master) => ({
@@ -1562,15 +1561,15 @@ export function App() {
       )}
 
       {activeTab === 'workspace' && (
-        <div className="app-panel" role="tabpanel" aria-label="Project workspace and export">
+        <div className="app-panel" role="tabpanel" aria-label="Dự án và xuất font">
           <section className="sc-card">
             <div className="sc-card-head">
-              <h2 className="sc-card-title">UFO v3 workspace</h2>
-              <span className="badge badge-muted">{glyphCount} glyph(s)</span>
+              <h2 className="sc-card-title">Workspace UFO v3</h2>
+              <span className="badge badge-muted">{glyphCount} glyph</span>
             </div>
             <div className="sc-stack sc-stack-md">
               <label className="field">
-                <span className="field-label">Workspace folder (.scctlm)</span>
+                <span className="field-label">Thư mục workspace (.scctlm)</span>
                 <input
                   value={workspacePath}
                   onChange={(e) => {
@@ -1589,7 +1588,7 @@ export function App() {
                     disabled={busy || !getCepNode()}
                     className="btn btn-primary"
                   >
-                    Save .scctlm
+                    Lưu .scctlm
                   </button>
                   <button
                     type="button"
@@ -1597,26 +1596,26 @@ export function App() {
                     disabled={busy || !getCepNode()}
                     className="btn"
                   >
-                    Load .scctlm
+                    Mở .scctlm
                   </button>
                 </div>
-                <span className="ws-metric">{glyphCount} glyph(s) in workspace</span>
+                <span className="ws-metric">{glyphCount} glyph trong workspace</span>
               </div>
             </div>
           </section>
 
           <section className="sc-card">
             <div className="sc-card-head">
-              <h2 className="sc-card-title">Static OTF export</h2>
+              <h2 className="sc-card-title">Xuất OTF tĩnh</h2>
               <span className="badge badge-muted">
-                {glyphCount} glyph(s) · {Object.keys(kerningState.groups).length} group(s)
+                {glyphCount} glyph · {Object.keys(kerningState.groups).length} nhóm
               </span>
             </div>
             <div className="sc-stack sc-stack-md">
               <p className="export-note">
-                Compile the saved .scctlm workspace to a static CFF .otf with Vietnamese-safe vertical metrics,
-                GPOS kern/mark/mkmk and GSUB ccmp. Use Dev Test Build to bypass Windows font locks and Illustrator&apos;s
-                AdobeFnt*.lst cache.
+                Biên dịch workspace .scctlm đã lưu thành OTF CFF tĩnh với metric dọc an toàn tiếng Việt,
+                GPOS kern/mark/mkmk và GSUB ccmp. Dùng Bản test nhanh (Dev) để tránh khóa font Windows và
+                cache AdobeFnt*.lst của Illustrator.
               </p>
               <div className="export-cta-row">
                 <button
@@ -1625,7 +1624,7 @@ export function App() {
                   disabled={busy}
                   className="btn btn-primary btn-lg"
                 >
-                  Export Static .otf…
+                  Xuất OTF tĩnh…
                 </button>
                 <span className="fs-xs muted">Family: {exportLabel}</span>
               </div>

@@ -46,6 +46,32 @@ export interface MastersManagerProps {
 
 const smallInputClass = 'sc-input mm-num-input';
 
+const ISSUE_LABEL: Record<string, string> = {
+  missingGlyph: 'Thiếu glyph',
+  contourCount: 'Số đường bao',
+  pointCount: 'Số điểm',
+  segmentType: 'Loại segment',
+  contourOrder: 'Thứ tự đường bao',
+  winding: 'Hướng vòng',
+  startPoint: 'Điểm bắt đầu',
+  anchorParity: 'Anchor lệch',
+  componentParity: 'Thành phần lệch',
+  mixedComponentOutline: 'Trộn thành phần/outline',
+};
+
+const ISSUE_TITLE: Record<string, string> = {
+  missingGlyph: 'Glyph bị thiếu ở một hoặc nhiều master.',
+  contourCount: 'Số đường bao khác nhau giữa các master.',
+  pointCount: 'Số điểm khác nhau giữa các master.',
+  segmentType: 'Loại segment khác nhau giữa các master.',
+  contourOrder: 'Thứ tự đường bao khác nhau giữa các master.',
+  winding: 'Hướng vòng khác nhau giữa các master.',
+  startPoint: 'Điểm bắt đầu khác nhau giữa các master.',
+  anchorParity: 'Tên anchor khác nhau giữa các master.',
+  componentParity: 'Cấu trúc thành phần khác nhau giữa các master.',
+  mixedComponentOutline: 'Glyph trộn thành phần và outline đã tách.',
+};
+
 function formatLocation(location: Record<string, number>, axes: DesignAxis[]): string {
   return axes
     .map((axis) => `${axis.tag} ${Math.round((location[axis.tag] ?? axis.default) * 100) / 100}`)
@@ -130,31 +156,31 @@ export function MastersManager({
   const handleAddAxis = () => {
     const tag = newAxisTag.trim();
     if (!AXIS_TAG_RE.test(tag)) {
-      setAxisError('Axis tag must be 4 ASCII characters starting with a letter.');
+      setAxisError('Tag trục phải gồm 4 ký tự ASCII và bắt đầu bằng chữ cái.');
       return;
     }
     if (axes.some((axis) => axis.tag.toLowerCase() === tag.toLowerCase())) {
-      setAxisError(`Axis ${tag} already exists.`);
+      setAxisError(`Trục ${tag} đã tồn tại.`);
       return;
     }
     const min = Number(newAxisMin);
     const def = Number(newAxisDefault);
     const max = Number(newAxisMax);
     if (![min, def, max].every((value) => Number.isFinite(value))) {
-      setAxisError('Axis min/default/max must be numbers.');
+      setAxisError('Min/Mặc định/Max của trục phải là số.');
       return;
     }
     if (!(min < max)) {
-      setAxisError('Axis min must be less than max.');
+      setAxisError('Min của trục phải nhỏ hơn Max.');
       return;
     }
     if (def < min || def > max) {
-      setAxisError('Axis default must lie between min and max.');
+      setAxisError('Mặc định của trục phải nằm giữa Min và Max.');
       return;
     }
     const name = newAxisName.trim() || tag;
     if (axes.some((axis) => axis.name.toLowerCase() === name.toLowerCase())) {
-      setAxisError(`Axis name "${name}" already exists.`);
+      setAxisError(`Tên trục "${name}" đã tồn tại.`);
       return;
     }
     setAxisError('');
@@ -210,7 +236,7 @@ export function MastersManager({
   return (
     <section className="sc-card mm-wrap">
       <div className="sc-card-head">
-        <h2 className="sc-card-title">Masters &amp; variable axes</h2>
+        <h2 className="sc-card-title">Masters &amp; trục biến thiên</h2>
         <div className="mm-head-actions">
           {onLoadProject && (
             <button
@@ -219,7 +245,7 @@ export function MastersManager({
               disabled={busy}
               className="btn btn-sm"
             >
-              Load project
+              Mở dự án
             </button>
           )}
           {onSaveProject && (
@@ -229,7 +255,7 @@ export function MastersManager({
               disabled={busy}
               className="btn btn-primary btn-sm"
             >
-              Save project (.designspace)
+              Lưu dự án (.designspace)
             </button>
           )}
         </div>
@@ -238,14 +264,14 @@ export function MastersManager({
       {/* Axes */}
       <div className="mm-section">
         <div className="mm-section-head">
-          <h3 className="sc-section-label">Axes</h3>
-          <span className="badge badge-muted">{axes.length} axis(es)</span>
+          <h3 className="sc-section-label">Trục</h3>
+          <span className="badge badge-muted">{axes.length} trục</span>
         </div>
         {axes.map((axis, index) => (
           <div key={axis.tag} className="mm-axis-row">
             <span className="mm-axis-tag">{axis.tag}</span>
             <label className="field">
-              <span className="field-label">Name</span>
+              <span className="field-label">Tên</span>
               <input
                 value={axis.name}
                 onChange={(e) => updateAxisField(index, { name: e.target.value })}
@@ -265,7 +291,7 @@ export function MastersManager({
               />
             </label>
             <label className="field">
-              <span className="field-label">Default</span>
+              <span className="field-label">Mặc định</span>
               <input
                 type="number"
                 value={axis.default}
@@ -293,16 +319,16 @@ export function MastersManager({
               onClick={() => onAxesChange(axes.filter((_, i) => i !== index))}
               disabled={axes.length <= 1 || busy}
               className="btn btn-danger btn-sm"
-              title="Remove axis"
+              title="Xóa trục"
             >
-              Remove
+              Xóa
             </button>
           </div>
         ))}
         <hr className="mm-divider" />
         <div className="mm-axis-row">
           <label className="field">
-            <span className="field-label">Preset</span>
+            <span className="field-label">Mẫu</span>
             <select
               value={AXIS_PRESETS.some((preset) => preset.tag === newAxisTag) ? newAxisTag : 'custom'}
               onChange={(e) => applyAxisPreset(e.target.value)}
@@ -313,7 +339,7 @@ export function MastersManager({
                   {preset.tag} · {preset.name}
                 </option>
               ))}
-              <option value="custom">custom…</option>
+              <option value="custom">tùy chỉnh…</option>
             </select>
           </label>
           <label className="field">
@@ -326,7 +352,7 @@ export function MastersManager({
             />
           </label>
           <label className="field">
-            <span className="field-label">Name</span>
+            <span className="field-label">Tên</span>
             <input
               value={newAxisName}
               onChange={(e) => setNewAxisName(e.target.value)}
@@ -343,7 +369,7 @@ export function MastersManager({
             />
           </label>
           <label className="field">
-            <span className="field-label">Default</span>
+            <span className="field-label">Mặc định</span>
             <input
               type="number"
               value={newAxisDefault}
@@ -366,7 +392,7 @@ export function MastersManager({
             disabled={busy}
             className="btn btn-blue btn-sm"
           >
-            Add axis
+            Thêm trục
           </button>
         </div>
         {axisError && <p className="fs-xs text-err" style={{ margin: 0 }}>{axisError}</p>}
@@ -376,7 +402,7 @@ export function MastersManager({
       <div className="mm-section">
         <div className="mm-section-head">
           <h3 className="sc-section-label">Masters</h3>
-          <span className="badge badge-muted">{masters.length} master(s)</span>
+          <span className="badge badge-muted">{masters.length} master</span>
         </div>
         <div className="mm-master-chips">
           {masters.map((master) => {
@@ -403,8 +429,8 @@ export function MastersManager({
                     onClick={() => onRemoveMaster(master.name)}
                     disabled={busy}
                     className="master-chip-remove"
-                    title="Remove master"
-                    aria-label={`Remove master ${master.name}`}
+                    title="Xóa master"
+                    aria-label={`Xóa master ${master.name}`}
                   >
                     ×
                   </button>
@@ -416,7 +442,7 @@ export function MastersManager({
         {active && (
           <div className="mm-master-row">
             <span className="fs-sm" style={{ paddingBottom: 4 }}>
-              Active: <b>{active.styleName || active.name}</b>
+              Đang chọn: <b>{active.styleName || active.name}</b>
             </span>
             {axes.map((axis) => (
               <label key={axis.tag} className="field">
@@ -439,7 +465,7 @@ export function MastersManager({
         <hr className="mm-divider" />
         <div className="mm-master-row">
           <label className="field">
-            <span className="field-label">Clone active as</span>
+            <span className="field-label">Nhân bản master thành</span>
             <input
               value={cloneName}
               onChange={(e) => setCloneName(e.target.value)}
@@ -468,7 +494,7 @@ export function MastersManager({
             disabled={busy || !active}
             className="btn btn-blue btn-sm"
           >
-            Clone active master
+            Nhân bản Master
           </button>
         </div>
       </div>
@@ -476,18 +502,18 @@ export function MastersManager({
       {/* Instances */}
       <div className="mm-section">
         <div className="mm-section-head">
-          <h3 className="sc-section-label">Named static instances</h3>
+          <h3 className="sc-section-label">Instance tĩnh có tên</h3>
           <button
             type="button"
             onClick={addInstance}
             disabled={busy}
             className="btn btn-sm"
           >
-            Add instance
+            Thêm instance
           </button>
         </div>
         {instances.length === 0 && (
-          <p className="mm-note">No named instances yet.</p>
+          <p className="mm-note">Chưa có instance nào.</p>
         )}
         {instances.map((instance, index) => (
           <div key={`${instance.name}-${index}`} className="mm-master-row">
@@ -521,7 +547,7 @@ export function MastersManager({
               onClick={() => onInstancesChange(instances.filter((_, i) => i !== index))}
               className="btn btn-danger btn-sm"
             >
-              Remove
+              Xóa
             </button>
           </div>
         ))}
@@ -531,19 +557,19 @@ export function MastersManager({
       <div className="mm-section">
         <div className="mm-section-head">
           <div className="mm-compat-summary">
-            <h3 className="sc-section-label">Point compatibility</h3>
+            <h3 className="sc-section-label">Tương thích điểm</h3>
             {compatibility && (
               <span className={`badge ${compatibility.ok ? 'badge-green' : 'badge-red'}`}>
                 {compatibility.ok
-                  ? `All ${compatibility.checkedGlyphs} glyph(s) compatible`
-                  : `${incompatible.length} incompatible glyph(s)`}
+                  ? `Tất cả ${compatibility.checkedGlyphs} glyph tương thích`
+                  : `${incompatible.length} glyph không tương thích`}
               </span>
             )}
             {compatibility && (
               <span className={`badge ${compatibility.groupsCompatible ? 'badge-green' : 'badge-amber'}`}>
                 {compatibility.groupsCompatible
-                  ? 'groups.plist compatible'
-                  : `${compatibility.groupIssues.length} group issue(s)`}
+                  ? 'groups.plist tương thích'
+                  : `${compatibility.groupIssues.length} lỗi nhóm`}
               </span>
             )}
           </div>
@@ -554,7 +580,7 @@ export function MastersManager({
               disabled={busy || !compatibility || incompatible.length === 0}
               className="btn btn-primary btn-sm"
             >
-              Auto-Fix all
+              Tự sửa lỗi điểm (Auto-Fix)
             </button>
             <button
               type="button"
@@ -562,7 +588,7 @@ export function MastersManager({
               disabled={busy || !compatibility || compatibility.groupsCompatible}
               className="btn btn-blue btn-sm"
             >
-              Harmonize groups
+              Đồng bộ nhóm
             </button>
             <button
               type="button"
@@ -570,7 +596,7 @@ export function MastersManager({
               disabled={busy || !canUndo}
               className="btn btn-sm"
             >
-              Undo fix
+              Hoàn tác
             </button>
             <button
               type="button"
@@ -578,14 +604,16 @@ export function MastersManager({
               disabled={busy || !canRedo}
               className="btn btn-sm"
             >
-              Redo
+              Làm lại
             </button>
           </div>
         </div>
         {compatibility && !compatibility.groupsCompatible && (
           <ul className="warn-list">
             {compatibility.groupIssues.map((issue) => (
-              <li key={issue.groupName}>{issue.message}</li>
+              <li key={issue.groupName}>
+                Nhóm kerning &quot;{issue.groupName}&quot; khác nhau giữa các master.
+              </li>
             ))}
           </ul>
         )}
@@ -596,24 +624,28 @@ export function MastersManager({
             onChange={(e) => setShowAllGlyphs(e.target.checked)}
             className="sc-check"
           />
-          Show all glyphs including compatible badges
+          Hiện tất cả glyph, kể cả badge tương thích
         </label>
         <div className="mm-glyph-list">
           {!compatibility && (
-            <p className="mm-note">Add a second master to inspect point compatibility.</p>
+            <p className="mm-note">Thêm master thứ hai để kiểm tra tương thích điểm.</p>
           )}
           {compatibility && glyphRows.length === 0 && (
-            <p className="mm-note text-green" style={{ color: 'var(--green-text)' }}>No incompatible glyphs.</p>
+            <p className="mm-note text-green" style={{ color: 'var(--green-text)' }}>Không có glyph không tương thích.</p>
           )}
           {glyphRows.map((entry) => (
             <div key={entry.glyphName} className="compat-row">
               <span className="compat-row-name">{entry.glyphName}</span>
               {entry.compatible ? (
-                <span className="badge badge-green">✓ compatible</span>
+                <span className="badge badge-green">✓ tương thích</span>
               ) : (
                 entry.issues.map((issue) => (
-                  <span key={issue.kind} className="compat-issue" title={issue.message}>
-                    {issue.kind}
+                  <span
+                    key={issue.kind}
+                    className="compat-issue"
+                    title={ISSUE_TITLE[issue.kind] ?? issue.message}
+                  >
+                    {ISSUE_LABEL[issue.kind] ?? issue.kind}
                   </span>
                 ))
               )}
@@ -626,7 +658,7 @@ export function MastersManager({
                       disabled={busy}
                       className="btn btn-primary btn-sm"
                     >
-                      Auto-Fix
+                      Tự sửa
                     </button>
                   )}
                   {entry.fixable.decompose && (
@@ -636,7 +668,7 @@ export function MastersManager({
                       disabled={busy}
                       className="btn btn-blue btn-sm"
                     >
-                      Decompose in all masters
+                      Tách component tất cả master
                     </button>
                   )}
                   {entry.fixable.promoteLines && (
@@ -646,7 +678,7 @@ export function MastersManager({
                       disabled={busy}
                       className="btn btn-amber btn-sm"
                     >
-                      Promote line → cubic
+                      Nâng line → cubic
                     </button>
                   )}
                   {onHighlightInAi && (
@@ -655,9 +687,9 @@ export function MastersManager({
                       onClick={() => onHighlightInAi(entry.glyphName)}
                       disabled={busy || !canHighlightInAi}
                       className="btn btn-sm"
-                      title={canHighlightInAi ? 'Highlight mismatch on Illustrator artboard' : 'Open an Illustrator document first'}
+                      title={canHighlightInAi ? 'Đánh dấu chỗ lệch trên artboard Illustrator' : 'Mở tài liệu Illustrator trước'}
                     >
-                      Highlight in AI
+                      Đánh dấu trên AI
                     </button>
                   )}
                 </span>
