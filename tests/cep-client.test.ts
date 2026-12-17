@@ -37,7 +37,8 @@ function makeHarness(handler: Handler) {
       try {
         const match = /^SCCTLMFontBridge\(("(?:[^"\\]|\\.)*")\)$/.exec(code);
         if (!match) throw new Error(`unexpected evalScript code: ${code}`);
-        const reqPath = JSON.parse(match[1]) as string;
+        const arg = JSON.parse(match[1]) as string;
+        const reqPath = /^[a-f0-9]{32}$/.test(arg) ? join(ipc, `${arg}.req.json`) : arg;
         // Yield once so an unserialized client would overlap and bump maxActive.
         await Promise.resolve();
         const req = JSON.parse(await fsp.readFile(reqPath, 'utf8')) as RequestPayload;
@@ -112,7 +113,7 @@ describe('CepClient single-flight temp-file bridge', () => {
       expect(code).not.toContain('importSelection');
       expect(code).not.toContain('createGuides');
       if (code.startsWith('SCCTLMFontBridge(')) {
-        expect(code).toMatch(/^SCCTLMFontBridge\("[^"]+\.req\.json"\)$/);
+        expect(code).toMatch(/^SCCTLMFontBridge\("[a-f0-9]{32}"\)$/);
       }
     }
   });

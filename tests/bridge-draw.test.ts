@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { CepClient, type BridgeTransport } from '../src/bridge/cep-client';
 import { cleanupDir, makeTempDir } from './helpers/node-fs';
+import { LONG_TEMP, SHORT_TEMP, physicalTempPath } from './helpers/windows-temp';
 
 interface VmPathPoint {
   anchor: [number, number];
@@ -40,7 +41,7 @@ interface VmLayerList extends Array<VmLayer> {
 interface VmDoc {
   name: string;
   saved: boolean;
-  fullName: null;
+  fullName: { exists: boolean; fsName: string } | null;
   artboards: VmArtboards;
   layers: VmLayerList;
 }
@@ -61,6 +62,8 @@ interface VmFile {
   fsName: string;
   parent: { fsName: string };
   exists: boolean;
+  length?: number;
+  modified?: string;
   encoding: string;
   error: string;
   open(mode: string): boolean;
@@ -201,6 +204,60 @@ function createDrawSandbox(): { sandbox: DrawSandbox; tempDir: string; ipcDir: s
     return file;
   };
   return { sandbox, tempDir, ipcDir, doc };
+}
+
+function installWindowsTempAliases(sandbox: DrawSandbox, tempDir: string): void {
+  const Folder = ((path: string) => ({
+    exists: existsSync(physicalTempPath(path, tempDir)),
+    fsName: path,
+  })) as DrawSandbox['Folder'];
+  Folder.temp = { fsName: SHORT_TEMP };
+  sandbox.Folder = Folder;
+  sandbox.File = (filePath: string): VmFile => {
+    const physical = physicalTempPath(filePath, tempDir);
+    const norm = filePath.replace(/\\/g, '/');
+    const slash = norm.lastIndexOf('/');
+    let content = '';
+    return {
+      name: norm.slice(slash + 1),
+      fsName: filePath,
+      parent: { fsName: norm.slice(0, slash) },
+      get exists() {
+        return existsSync(physical);
+      },
+      get length() {
+        return existsSync(physical) ? statSync(physical).size : 0;
+      },
+      get modified() {
+        return existsSync(physical) ? String(statSync(physical).mtimeMs) : '';
+      },
+      encoding: 'UTF-8',
+      error: '',
+      open(mode: string) {
+        try {
+          if (mode === 'r') content = readFileSync(physical, 'utf8');
+          else {
+            writeFileSync(physical, '', 'utf8');
+            content = '';
+          }
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      read() {
+        return content;
+      },
+      write(text: string) {
+        content += text;
+        writeFileSync(physical, content, 'utf8');
+      },
+      close() {},
+      remove() {
+        if (existsSync(physical)) writeFileSync(physical, '', 'utf8');
+      },
+    };
+  };
 }
 
 function loadDrawBridge(sandbox: DrawSandbox): void {
@@ -371,6 +428,88 @@ describe('host/bridge-draw.jsx sync-back drawing', () => {
     cleanupDir(tempDir);
   });
 
+  it('resolves 8.3 short Folder.temp against long request paths and bare tokens', () => {
+    const { sandbox, tempDir, ipcDir } = createDrawSandbox();
+    installWindowsTempAliases(sandbox, tempDir);
+    loadDrawBridge(sandbox);
+
+    const request = (token: string) =>
+      JSON.stringify({
+        protocol: 1,
+        id: token,
+        action: 'drawGlyph',
+        payload: samplePayload(),
+        expectDocument: { id: 'test.ai|', name: 'test.ai' },
+      });
+
+    const token = '2'.repeat(32);
+    writeFileSync(join(ipcDir, `${token}.req.json`), request(token), 'utf8');
+    expect(sandbox.SCCTLMFontDrawBridge!(`${LONG_TEMP}\\scctlm-font-ipc\\${token}.req.json`)).toBe('OK');
+    const viaLongPath = JSON.parse(readFileSync(join(ipcDir, `${token}.res.json`), 'utf8')) as {
+      ok: boolean;
+      document: { id: string };
+    };
+    expect(viaLongPath.ok).toBe(true);
+    expect(viaLongPath.document.id).toBe('test.ai|');
+
+    const token2 = '3'.repeat(32);
+    writeFileSync(join(ipcDir, `${token2}.req.json`), request(token2), 'utf8');
+    expect(sandbox.SCCTLMFontDrawBridge!(token2)).toBe('OK');
+    const viaToken = JSON.parse(readFileSync(join(ipcDir, `${token2}.res.json`), 'utf8')) as { ok: boolean };
+    expect(viaToken.ok).toBe(true);
+
+    const otherDir = join(tempDir, 'other');
+    mkdirSync(otherDir, { recursive: true });
+    const token3 = '4'.repeat(32);
+    writeFileSync(join(otherDir, `${token3}.req.json`), request(token3), 'utf8');
+    expect(sandbox.SCCTLMFontDrawBridge!(`${LONG_TEMP}\\other\\${token3}.req.json`)).toBe('ERR:INVALID_PATH');
+    expect(sandbox.SCCTLMFontDrawBridge!(`${LONG_TEMP}\\scctlm-font-ipc\\..\\other\\${token3}.req.json`)).toBe(
+      'ERR:INVALID_PATH',
+    );
+    expect(sandbox.SCCTLMFontDrawBridge!(`${LONG_TEMP}\\scctlm-font-ipc\\${token3}.req.json`)).toBe('ERR:INVALID_PATH');
+    cleanupDir(tempDir);
+  });
+
+  it('keeps documentInfo stable when saved flips on unsaved and saved documents', () => {
+    const { sandbox, tempDir, ipcDir, doc } = createDrawSandbox();
+    loadDrawBridge(sandbox);
+    doc.name = 'Untitled-1';
+    doc.saved = true;
+    doc.fullName = { exists: false, fsName: 'G:\\Programs\\Illustrator\\Untitled-1' };
+
+    const send = (token: string, expectDocument: { id: string; name: string }) => {
+      writeFileSync(
+        join(ipcDir, `${token}.req.json`),
+        JSON.stringify({ protocol: 1, id: token, action: 'drawGlyph', payload: samplePayload(), expectDocument }),
+        'utf8',
+      );
+      expect(sandbox.SCCTLMFontDrawBridge!(join(ipcDir, `${token}.req.json`))).toBe('OK');
+      return JSON.parse(readFileSync(join(ipcDir, `${token}.res.json`), 'utf8')) as {
+        ok: boolean;
+        document: { id: string; name: string };
+        error?: { code: string };
+      };
+    };
+
+    const unsaved = { id: 'Untitled-1|', name: 'Untitled-1' };
+    const first = send('5'.repeat(32), unsaved);
+    expect(first.ok).toBe(true);
+    expect(first.document).toEqual(unsaved);
+    doc.saved = false;
+    const afterDraw = send('6'.repeat(32), unsaved);
+    expect(afterDraw.ok).toBe(true);
+    expect(afterDraw.document).toEqual(unsaved);
+
+    doc.name = 'saved.ai';
+    doc.saved = false;
+    doc.fullName = { exists: true, fsName: 'C:\\work\\saved.ai' };
+    const saved = { id: 'saved.ai|C:\\work\\saved.ai', name: 'saved.ai' };
+    const dirty = send('7'.repeat(32), saved);
+    expect(dirty.ok).toBe(true);
+    expect(dirty.document).toEqual(saved);
+    cleanupDir(tempDir);
+  });
+
   it('never uses eval in bridge-draw.jsx', () => {
     const source = readFileSync(join(process.cwd(), 'host', 'bridge-draw.jsx'), 'utf8');
     expect(source).not.toMatch(/\beval\s*\(/);
@@ -378,7 +517,7 @@ describe('host/bridge-draw.jsx sync-back drawing', () => {
 });
 
 describe('CepClient.drawGlyph transport', () => {
-  it('loads bridge-draw.jsx once and invokes SCCTLMFontDrawBridge with only the temp path', async () => {
+  it('loads bridge-draw.jsx once and invokes SCCTLMFontDrawBridge with only the temp token', async () => {
     const dir = makeTempDir();
     const ipc = join(dir, 'scctlm-font-ipc');
     mkdirSync(ipc, { recursive: true });
@@ -391,7 +530,8 @@ describe('CepClient.drawGlyph transport', () => {
         if (code.includes('$.evalFile')) return 'ok';
         const match = /^SCCTLMFontDrawBridge\(("(?:[^"\\]|\\.)*")\)$/.exec(code);
         if (!match) throw new Error(`unexpected evalScript code: ${code}`);
-        const reqPath = JSON.parse(match[1]) as string;
+        const arg = JSON.parse(match[1]) as string;
+        const reqPath = /^[a-f0-9]{32}$/.test(arg) ? join(ipc, `${arg}.req.json`) : arg;
         const req = JSON.parse(readFileSync(reqPath, 'utf8')) as {
           action: string;
           payload: { glyph: { name: string } };
@@ -447,7 +587,7 @@ describe('CepClient.drawGlyph transport', () => {
       const engineCode = evalCodes.find((code) => code.includes('$.evalFile'))!;
       expect(engineCode).toContain('bridge-draw.jsx');
       const drawCode = evalCodes.find((code) => code.startsWith('SCCTLMFontDrawBridge('))!;
-      expect(drawCode).toMatch(/^SCCTLMFontDrawBridge\("[^"]+\.req\.json"\)$/);
+      expect(drawCode).toMatch(/^SCCTLMFontDrawBridge\("[a-f0-9]{32}"\)$/);
       const drawRequest = evalCodes.findIndex((code) => code.startsWith('SCCTLMFontDrawBridge('));
       const engineIndex = evalCodes.findIndex((code) => code.includes('$.evalFile'));
       expect(engineIndex).toBeLessThan(drawRequest);

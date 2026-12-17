@@ -1,13 +1,15 @@
 // SCCTLM Font ExtendScript bridge (ES3-safe, Illustrator CC 2022+ / CEP 11-12).
-// Protocol: SCCTLMFontBridge(requestPath) reads <temp>/scctlm-font-ipc/<hex>.req.json,
+// Protocol: SCCTLMFontBridge(tokenOrPath) reads <temp>/scctlm-font-ipc/<hex>.req.json,
 // executes one allow-listed action, writes <same>.res.json and returns "OK".
-// No payload strings are ever evaluated; the only evalScript argument is the temp path.
+// No payload strings are ever evaluated; the only evalScript argument is a 32-hex token
+// (or a backward-compatible full path inside <temp>/scctlm-font-ipc).
 // All geometry reads pin CoordinateSystem.DOCUMENTCOORDINATESYSTEM and restore it in finally.
 
 (function (global) {
   var PROTOCOL = 1;
   var IPC_DIR_NAME = "scctlm-font-ipc";
   var GUIDES_LAYER_NAME = "SCCTLM_Guides";
+  var REQ_TOKEN = /^[a-f0-9]{32}$/;
   var REQ_NAME = /^[a-f0-9]{32}\.req\.json$/;
   var MAX_DEPTH = 32;
   var MAX_POINTS_PER_CONTOUR = 10000;
@@ -40,19 +42,40 @@
     return String(pathText).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   }
 
-  // Only accepts <Folder.temp>/scctlm-font-ipc/<32 hex>.req.json with an existing file.
+  // Accepts either a bare 32-hex token or a path to <temp>/scctlm-font-ipc/<32 hex>.req.json.
+  // Folder.temp may be an 8.3 short path while the caller uses the long path, so compare and
+  // resolve through the IPC directory name + basename instead of full path strings.
   function resolveRequestFile(reqPath) {
     if (typeof reqPath !== "string" || reqPath.length === 0 || reqPath.length > 1024) return null;
     var dirPath = ipcDirPath();
     if (!dirPath) return null;
     var dirFolder = Folder(dirPath);
     if (!dirFolder.exists) return null;
-    var file = File(reqPath);
+
+    var fileName;
+    var inputFile = null;
+    if (REQ_TOKEN.test(reqPath)) {
+      fileName = reqPath + ".req.json";
+    } else {
+      var normalized = reqPath.replace(/\\/g, "/");
+      if (/(^|\/)\.\.(\/|$)/.test(normalized)) return null;
+      var slash = normalized.lastIndexOf("/");
+      if (slash < 0) return null;
+      var parentName = normalized.substring(0, slash).replace(/\/+$/, "");
+      var parentBase = parentName.substring(parentName.lastIndexOf("/") + 1);
+      if (normalizeForCompare(parentBase) !== normalizeForCompare(IPC_DIR_NAME)) return null;
+      fileName = normalized.substring(slash + 1);
+      if (!REQ_NAME.test(fileName)) return null;
+      inputFile = File(reqPath);
+      if (!inputFile.exists) return null;
+    }
+
+    var file = File(dirPath + "/" + fileName);
     if (!file.exists) return null;
-    var parent = file.parent;
-    if (!parent) return null;
-    if (normalizeForCompare(parent.fsName) !== normalizeForCompare(dirFolder.fsName)) return null;
-    if (!REQ_NAME.test(file.name)) return null;
+    if (inputFile) {
+      if (typeof inputFile.length !== "undefined" && typeof file.length !== "undefined" && inputFile.length !== file.length) return null;
+      if (typeof inputFile.modified !== "undefined" && typeof file.modified !== "undefined" && String(inputFile.modified) !== String(file.modified)) return null;
+    }
     return file;
   }
 
@@ -89,7 +112,8 @@
     var full = "";
     try { name = String(doc.name); } catch (ignoreName) {}
     try {
-      if (doc.saved && doc.fullName) full = String(doc.fullName.fsName);
+      var fullName = doc.fullName;
+      if (fullName && fullName.exists) full = String(fullName.fsName);
     } catch (ignoreFull) {}
     return { id: name + "|" + full, name: name };
   }
@@ -283,8 +307,27 @@
     ];
   }
 
+  function restoreActiveLayer(doc, previousLayer) {
+    try {
+      if (previousLayer && previousLayer.locked !== true) {
+        doc.activeLayer = previousLayer;
+        return;
+      }
+    } catch (ignorePrevious) {}
+    try {
+      for (var i = 0; i < doc.layers.length; i++) {
+        if (doc.layers[i].locked !== true) {
+          doc.activeLayer = doc.layers[i];
+          return;
+        }
+      }
+    } catch (ignoreLayers) {}
+  }
+
   function actionCreateGuides(doc) {
     var warnings = [];
+    var previousLayer = null;
+    try { previousLayer = doc.activeLayer; } catch (ignoreActive) {}
     var artboardIndex = 0;
     try { artboardIndex = doc.artboards.getActiveArtboardIndex(); } catch (ignoreIndex) {}
     var rect = doc.artboards[artboardIndex].artboardRect;
@@ -314,6 +357,7 @@
       created.push(spec.name);
     }
     layer.locked = true;
+    restoreActiveLayer(doc, previousLayer);
 
     return { data: { guides: readGuides(doc, warnings), created: created }, warnings: warnings };
   }
@@ -438,11 +482,11 @@
     return errorResponse(action, "UNKNOWN_ACTION", 'Unknown bridge action "' + action + '".', docInfo);
   }
 
-  global.SCCTLMFontBridge = function (reqPath) {
+  global.SCCTLMFontBridge = function (tokenOrPath) {
     var resPath = null;
     var token = null;
     try {
-      var reqFile = resolveRequestFile(reqPath);
+      var reqFile = resolveRequestFile(tokenOrPath);
       if (!reqFile) return "ERR:INVALID_PATH";
       token = reqFile.name.replace(/\.req\.json$/, "");
       resPath = ipcDirPath() + "/" + token + ".res.json";

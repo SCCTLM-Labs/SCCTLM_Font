@@ -1,7 +1,7 @@
 // CEP <-> ExtendScript transport.
 // - Single-flight queue: one evalScript call at a time, never overlapping.
 // - Payloads travel via random-named temp JSON files; evalScript only receives the
-//   validated request path as a JSON string literal. No payload is interpolated into JSX.
+//   validated 32-hex request token as a JSON string literal. No payload is interpolated into JSX.
 // - Every call is bound to the active Illustrator document (id + name); a changed
 //   document is reported as DOCUMENT_CHANGED instead of mutating the wrong file.
 // - Engine load is done once via $.evalFile of the fixed host/*.jsx files.
@@ -288,7 +288,7 @@ export class CepClient {
       await this.transport.writeFile(reqPath, JSON.stringify(request));
       try {
         const entryFn = entry === 'draw' ? 'SCCTLMFontDrawBridge' : 'SCCTLMFontBridge';
-        const evalResult = await this.evalWithTimeout(`${entryFn}(${jsLiteral(reqPath)})`);
+        const evalResult = await this.evalWithTimeout(`${entryFn}(${jsLiteral(id)})`);
         let response: BridgeResponse<T>;
         try {
           const raw = JSON.parse(await this.transport.readFile(resPath)) as unknown;

@@ -1,9 +1,10 @@
 // SCCTLM Font sync-back bridge (ES3-safe, Illustrator CC 2022+ / CEP 11-12).
-// Protocol: SCCTLMFontDrawBridge(requestPath) reads <temp>/scctlm-font-ipc/<hex>.req.json,
+// Protocol: SCCTLMFontDrawBridge(tokenOrPath) reads <temp>/scctlm-font-ipc/<hex>.req.json,
 // verifies the bound active document id/name, draws the glyph's cubic Bezier outlines onto
 // the dedicated "SCCTLM_Editing" artboard with SCCTLM_Guides metric guides, writes the
-// response JSON, and returns "OK". No untrusted strings are ever evaluated; only the
-// validated temp request path is passed to evalScript. app.coordinateSystem is restored in finally.
+// response JSON, and returns "OK". No untrusted strings are ever evaluated; evalScript only
+// receives a validated 32-hex token (or a backward-compatible full path inside the IPC dir).
+// app.coordinateSystem is restored in finally.
 
 (function (global) {
   var PROTOCOL = 1;
@@ -11,6 +12,7 @@
   var GUIDES_LAYER_NAME = "SCCTLM_Guides";
   var EDIT_LAYER_NAME = "SCCTLM_Editing";
   var EDIT_ARTBOARD_NAME = "SCCTLM_Editing";
+  var REQ_TOKEN = /^[a-f0-9]{32}$/;
   var REQ_NAME = /^[a-f0-9]{32}\.req\.json$/;
   var MAX_CONTOURS = 20000;
   var MAX_TOTAL_POINTS = 200000;
@@ -48,18 +50,40 @@
     return String(pathText).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   }
 
+  // Accepts either a bare 32-hex token or a path to <temp>/scctlm-font-ipc/<32 hex>.req.json.
+  // Folder.temp may be an 8.3 short path while the caller uses the long path, so compare and
+  // resolve through the IPC directory name + basename instead of full path strings.
   function resolveRequestFile(reqPath) {
     if (typeof reqPath !== "string" || reqPath.length === 0 || reqPath.length > 1024) return null;
     var dirPath = ipcDirPath();
     if (!dirPath) return null;
     var dirFolder = Folder(dirPath);
     if (!dirFolder.exists) return null;
-    var file = File(reqPath);
+
+    var fileName;
+    var inputFile = null;
+    if (REQ_TOKEN.test(reqPath)) {
+      fileName = reqPath + ".req.json";
+    } else {
+      var normalized = reqPath.replace(/\\/g, "/");
+      if (/(^|\/)\.\.(\/|$)/.test(normalized)) return null;
+      var slash = normalized.lastIndexOf("/");
+      if (slash < 0) return null;
+      var parentName = normalized.substring(0, slash).replace(/\/+$/, "");
+      var parentBase = parentName.substring(parentName.lastIndexOf("/") + 1);
+      if (normalizeForCompare(parentBase) !== normalizeForCompare(IPC_DIR_NAME)) return null;
+      fileName = normalized.substring(slash + 1);
+      if (!REQ_NAME.test(fileName)) return null;
+      inputFile = File(reqPath);
+      if (!inputFile.exists) return null;
+    }
+
+    var file = File(dirPath + "/" + fileName);
     if (!file.exists) return null;
-    var parent = file.parent;
-    if (!parent) return null;
-    if (normalizeForCompare(parent.fsName) !== normalizeForCompare(dirFolder.fsName)) return null;
-    if (!REQ_NAME.test(file.name)) return null;
+    if (inputFile) {
+      if (typeof inputFile.length !== "undefined" && typeof file.length !== "undefined" && inputFile.length !== file.length) return null;
+      if (typeof inputFile.modified !== "undefined" && typeof file.modified !== "undefined" && String(inputFile.modified) !== String(file.modified)) return null;
+    }
     return file;
   }
 
@@ -96,7 +120,8 @@
     var full = "";
     try { name = String(doc.name); } catch (ignoreName) {}
     try {
-      if (doc.saved && doc.fullName) full = String(doc.fullName.fsName);
+      var fullName = doc.fullName;
+      if (fullName && fullName.exists) full = String(fullName.fsName);
     } catch (ignoreFull) {}
     return { id: name + "|" + full, name: name };
   }
@@ -420,11 +445,11 @@
     }
   }
 
-  global.SCCTLMFontDrawBridge = function (reqPath) {
+  global.SCCTLMFontDrawBridge = function (tokenOrPath) {
     var resPath = null;
     var token = null;
     try {
-      var reqFile = resolveRequestFile(reqPath);
+      var reqFile = resolveRequestFile(tokenOrPath);
       if (!reqFile) return "ERR:INVALID_PATH";
       token = reqFile.name.replace(/\.req\.json$/, "");
       resPath = ipcDirPath() + "/" + token + ".res.json";
