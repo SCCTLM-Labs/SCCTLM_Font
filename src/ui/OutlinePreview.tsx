@@ -26,41 +26,42 @@ export function OutlinePreview({ glyph }: { glyph: UfoGlyph | null }) {
 
   if (!glyph || !view) {
     return (
-      <div className="flex h-56 items-center justify-center rounded-md border border-dashed border-neutral-600 text-xs text-neutral-400">
+      <div className="sc-empty" style={{ minHeight: 180 }}>
         Import a selected outline to preview it.
       </div>
     );
   }
 
   return (
-    <div className="space-y-1">
+    <div className="sc-stack sc-stack-md">
       <svg
-        className="h-56 w-full rounded-md border border-neutral-700 bg-neutral-900"
+        className="outline-stage"
         viewBox={view.viewBox}
         preserveAspectRatio="xMidYMid meet"
         role="img"
         aria-label={`Outline preview for ${glyph.name}`}
       >
         <g transform="scale(1,-1)">
-          <line x1={view.minX} x2={view.maxX} y1={0} y2={0} stroke="#3f3f46" strokeWidth={2} strokeDasharray="10 8" />
+          <line x1={view.minX} x2={view.maxX} y1={0} y2={0} stroke="#4a4a4a" strokeWidth={2} strokeDasharray="10 8" />
           <line
             x1={glyph.advanceWidth}
             x2={glyph.advanceWidth}
             y1={view.minY}
             y2={view.maxY}
-            stroke="#0ea5e9"
+            stroke="#378ef0"
             strokeWidth={2}
             strokeDasharray="8 8"
           />
-          <line x1={0} x2={0} y1={view.minY} y2={view.maxY} stroke="#3f3f46" strokeWidth={2} />
-          <path d={view.d} fill="#f5f5f5" fillRule="evenodd" />
+          <line x1={0} x2={0} y1={view.minY} y2={view.maxY} stroke="#4a4a4a" strokeWidth={2} />
+          <path d={view.d} fill="#f2f2f2" fillRule="evenodd" />
         </g>
       </svg>
-      <div className="flex justify-between text-[11px] text-neutral-400">
+      <div className="outline-meta">
         <span>advance {Math.round(glyph.advanceWidth)}</span>
-        <span>{glyph.contours.length} contour(s), {view.pointCount} points</span>
+        <span>
+          {glyph.contours.length} contour(s), {view.pointCount} points
+        </span>
       </div>
     </div>
   );
 }
-

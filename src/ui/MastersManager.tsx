@@ -44,8 +44,7 @@ export interface MastersManagerProps {
   canHighlightInAi?: boolean;
 }
 
-const smallInputClass =
-  'w-16 rounded-md border border-neutral-700 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-100 outline-none focus:border-sky-600';
+const smallInputClass = 'sc-input mm-num-input';
 
 function formatLocation(location: Record<string, number>, axes: DesignAxis[]): string {
   return axes
@@ -209,18 +208,16 @@ export function MastersManager({
   };
 
   return (
-    <section className="space-y-3 rounded-lg border border-neutral-700 bg-neutral-800/60 p-3 text-xs">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-          Masters &amp; variable axes
-        </h2>
-        <div className="flex gap-2">
+    <section className="sc-card mm-wrap">
+      <div className="sc-card-head">
+        <h2 className="sc-card-title">Masters &amp; variable axes</h2>
+        <div className="mm-head-actions">
           {onLoadProject && (
             <button
               type="button"
               onClick={onLoadProject}
               disabled={busy}
-              className="rounded-md bg-neutral-700 px-2.5 py-1 text-[11px] font-medium hover:bg-neutral-600 disabled:opacity-40"
+              className="btn btn-sm"
             >
               Load project
             </button>
@@ -230,7 +227,7 @@ export function MastersManager({
               type="button"
               onClick={onSaveProject}
               disabled={busy}
-              className="rounded-md bg-emerald-700 px-2.5 py-1 text-[11px] font-medium hover:bg-emerald-600 disabled:opacity-40"
+              className="btn btn-primary btn-sm"
             >
               Save project (.designspace)
             </button>
@@ -239,26 +236,24 @@ export function MastersManager({
       </div>
 
       {/* Axes */}
-      <div className="space-y-2 rounded-md border border-neutral-700 bg-neutral-950/60 p-2">
-        <div className="flex items-center justify-between">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Axes</h3>
-          <span className="text-[10px] text-neutral-500">{axes.length} axis(es)</span>
+      <div className="mm-section">
+        <div className="mm-section-head">
+          <h3 className="sc-section-label">Axes</h3>
+          <span className="badge badge-muted">{axes.length} axis(es)</span>
         </div>
         {axes.map((axis, index) => (
-          <div key={axis.tag} className="flex flex-wrap items-end gap-2 text-[10px] text-neutral-400">
-            <span className="rounded bg-neutral-800 px-1.5 py-1 font-mono text-[11px] text-sky-300">
-              {axis.tag}
-            </span>
-            <label className="space-y-0.5">
-              Name
+          <div key={axis.tag} className="mm-axis-row">
+            <span className="mm-axis-tag">{axis.tag}</span>
+            <label className="field">
+              <span className="field-label">Name</span>
               <input
                 value={axis.name}
                 onChange={(e) => updateAxisField(index, { name: e.target.value })}
-                className={`${smallInputClass} w-24`}
+                className="sc-input mm-input-sm mm-name-input"
               />
             </label>
-            <label className="space-y-0.5">
-              Min
+            <label className="field">
+              <span className="field-label">Min</span>
               <input
                 type="number"
                 value={axis.min}
@@ -269,8 +264,8 @@ export function MastersManager({
                 className={smallInputClass}
               />
             </label>
-            <label className="space-y-0.5">
-              Default
+            <label className="field">
+              <span className="field-label">Default</span>
               <input
                 type="number"
                 value={axis.default}
@@ -281,8 +276,8 @@ export function MastersManager({
                 className={smallInputClass}
               />
             </label>
-            <label className="space-y-0.5">
-              Max
+            <label className="field">
+              <span className="field-label">Max</span>
               <input
                 type="number"
                 value={axis.max}
@@ -297,20 +292,21 @@ export function MastersManager({
               type="button"
               onClick={() => onAxesChange(axes.filter((_, i) => i !== index))}
               disabled={axes.length <= 1 || busy}
-              className="rounded-md bg-neutral-700 px-2 py-1 text-[10px] hover:bg-neutral-600 disabled:opacity-40"
+              className="btn btn-danger btn-sm"
               title="Remove axis"
             >
               Remove
             </button>
           </div>
         ))}
-        <div className="flex flex-wrap items-end gap-2 border-t border-neutral-800 pt-2 text-[10px] text-neutral-400">
-          <label className="space-y-0.5">
-            Preset
+        <hr className="mm-divider" />
+        <div className="mm-axis-row">
+          <label className="field">
+            <span className="field-label">Preset</span>
             <select
               value={AXIS_PRESETS.some((preset) => preset.tag === newAxisTag) ? newAxisTag : 'custom'}
               onChange={(e) => applyAxisPreset(e.target.value)}
-              className={`${smallInputClass} w-24`}
+              className="sc-select mm-input-sm mm-name-input"
             >
               {AXIS_PRESETS.map((preset) => (
                 <option key={preset.tag} value={preset.tag}>
@@ -320,25 +316,25 @@ export function MastersManager({
               <option value="custom">custom…</option>
             </select>
           </label>
-          <label className="space-y-0.5">
-            Tag
+          <label className="field">
+            <span className="field-label">Tag</span>
             <input
               value={newAxisTag}
               onChange={(e) => setNewAxisTag(e.target.value)}
               maxLength={4}
-              className={`${smallInputClass} w-16 font-mono`}
+              className="sc-input mm-input-sm mm-num-input mono"
             />
           </label>
-          <label className="space-y-0.5">
-            Name
+          <label className="field">
+            <span className="field-label">Name</span>
             <input
               value={newAxisName}
               onChange={(e) => setNewAxisName(e.target.value)}
-              className={`${smallInputClass} w-24`}
+              className="sc-input mm-input-sm mm-name-input"
             />
           </label>
-          <label className="space-y-0.5">
-            Min
+          <label className="field">
+            <span className="field-label">Min</span>
             <input
               type="number"
               value={newAxisMin}
@@ -346,8 +342,8 @@ export function MastersManager({
               className={smallInputClass}
             />
           </label>
-          <label className="space-y-0.5">
-            Default
+          <label className="field">
+            <span className="field-label">Default</span>
             <input
               type="number"
               value={newAxisDefault}
@@ -355,8 +351,8 @@ export function MastersManager({
               className={smallInputClass}
             />
           </label>
-          <label className="space-y-0.5">
-            Max
+          <label className="field">
+            <span className="field-label">Max</span>
             <input
               type="number"
               value={newAxisMax}
@@ -368,40 +364,36 @@ export function MastersManager({
             type="button"
             onClick={handleAddAxis}
             disabled={busy}
-            className="rounded-md bg-sky-700 px-2.5 py-1 text-[11px] font-medium hover:bg-sky-600 disabled:opacity-40"
+            className="btn btn-blue btn-sm"
           >
             Add axis
           </button>
         </div>
-        {axisError && <p className="text-[11px] text-red-400">{axisError}</p>}
+        {axisError && <p className="fs-xs text-err" style={{ margin: 0 }}>{axisError}</p>}
       </div>
 
       {/* Masters */}
-      <div className="space-y-2 rounded-md border border-neutral-700 bg-neutral-950/60 p-2">
-        <div className="flex items-center justify-between">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Masters</h3>
-          <span className="text-[10px] text-neutral-500">{masters.length} master(s)</span>
+      <div className="mm-section">
+        <div className="mm-section-head">
+          <h3 className="sc-section-label">Masters</h3>
+          <span className="badge badge-muted">{masters.length} master(s)</span>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="mm-master-chips">
           {masters.map((master) => {
             const isActive = master.name === activeMaster;
             return (
               <div
                 key={master.name}
-                className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] ${
-                  isActive
-                    ? 'border-sky-500 bg-sky-950/60 text-sky-200'
-                    : 'border-neutral-700 bg-neutral-900 text-neutral-300'
-                }`}
+                className={`master-chip ${isActive ? 'is-active' : ''}`}
               >
                 <button
                   type="button"
                   onClick={() => onSwitchMaster(master.name)}
-                  className="text-left hover:underline"
+                  className="master-chip-main"
                   title={formatLocation(master.location, axes)}
                 >
                   {master.styleName || master.name}
-                  <span className="ml-1 font-mono text-[10px] text-neutral-500">
+                  <span className="master-chip-loc">
                     {formatLocation(master.location, axes)}
                   </span>
                 </button>
@@ -410,8 +402,9 @@ export function MastersManager({
                     type="button"
                     onClick={() => onRemoveMaster(master.name)}
                     disabled={busy}
-                    className="ml-1 text-neutral-500 hover:text-red-400 disabled:opacity-40"
+                    className="master-chip-remove"
                     title="Remove master"
+                    aria-label={`Remove master ${master.name}`}
                   >
                     ×
                   </button>
@@ -421,13 +414,13 @@ export function MastersManager({
           })}
         </div>
         {active && (
-          <div className="flex flex-wrap items-end gap-2 text-[10px] text-neutral-400">
-            <span className="pb-1 text-[11px] text-neutral-300">
-              Active: {active.styleName || active.name}
+          <div className="mm-master-row">
+            <span className="fs-sm" style={{ paddingBottom: 4 }}>
+              Active: <b>{active.styleName || active.name}</b>
             </span>
             {axes.map((axis) => (
-              <label key={axis.tag} className="space-y-0.5">
-                {axis.tag}
+              <label key={axis.tag} className="field">
+                <span className="field-label">{axis.tag}</span>
                 <input
                   type="number"
                   value={active.location[axis.tag] ?? axis.default}
@@ -443,19 +436,20 @@ export function MastersManager({
             ))}
           </div>
         )}
-        <div className="flex flex-wrap items-end gap-2 border-t border-neutral-800 pt-2 text-[10px] text-neutral-400">
-          <label className="space-y-0.5">
-            Clone active as
+        <hr className="mm-divider" />
+        <div className="mm-master-row">
+          <label className="field">
+            <span className="field-label">Clone active as</span>
             <input
               value={cloneName}
               onChange={(e) => setCloneName(e.target.value)}
               placeholder={active ? `${active.styleName || active.name} Copy` : 'Bold'}
-              className={`${smallInputClass} w-32`}
+              className="sc-input mm-input-sm mm-grid-name"
             />
           </label>
           {axes.map((axis) => (
-            <label key={axis.tag} className="space-y-0.5">
-              {axis.tag}
+            <label key={axis.tag} className="field">
+              <span className="field-label">{axis.tag}</span>
               <input
                 type="number"
                 value={effectiveCloneLocation[axis.tag] ?? axis.default}
@@ -472,7 +466,7 @@ export function MastersManager({
             type="button"
             onClick={handleClone}
             disabled={busy || !active}
-            className="rounded-md bg-sky-700 px-2.5 py-1 text-[11px] font-medium hover:bg-sky-600 disabled:opacity-40"
+            className="btn btn-blue btn-sm"
           >
             Clone active master
           </button>
@@ -480,36 +474,34 @@ export function MastersManager({
       </div>
 
       {/* Instances */}
-      <div className="space-y-2 rounded-md border border-neutral-700 bg-neutral-950/60 p-2">
-        <div className="flex items-center justify-between">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-            Named static instances
-          </h3>
+      <div className="mm-section">
+        <div className="mm-section-head">
+          <h3 className="sc-section-label">Named static instances</h3>
           <button
             type="button"
             onClick={addInstance}
             disabled={busy}
-            className="rounded-md bg-neutral-700 px-2 py-1 text-[10px] font-medium hover:bg-neutral-600 disabled:opacity-40"
+            className="btn btn-sm"
           >
             Add instance
           </button>
         </div>
         {instances.length === 0 && (
-          <p className="text-[10px] text-neutral-500">No named instances yet.</p>
+          <p className="mm-note">No named instances yet.</p>
         )}
         {instances.map((instance, index) => (
-          <div key={`${instance.name}-${index}`} className="flex flex-wrap items-end gap-2 text-[10px] text-neutral-400">
-            <label className="space-y-0.5">
-              Style
+          <div key={`${instance.name}-${index}`} className="mm-master-row">
+            <label className="field">
+              <span className="field-label">Style</span>
               <input
                 value={instance.styleName}
                 onChange={(e) => updateInstance(index, { styleName: e.target.value, name: e.target.value })}
-                className={`${smallInputClass} w-24`}
+                className="sc-input mm-input-sm mm-name-input"
               />
             </label>
             {axes.map((axis) => (
-              <label key={axis.tag} className="space-y-0.5">
-                {axis.tag}
+              <label key={axis.tag} className="field">
+                <span className="field-label">{axis.tag}</span>
                 <input
                   type="number"
                   value={instance.location[axis.tag] ?? axis.default}
@@ -527,7 +519,7 @@ export function MastersManager({
             <button
               type="button"
               onClick={() => onInstancesChange(instances.filter((_, i) => i !== index))}
-              className="rounded-md bg-neutral-700 px-2 py-1 text-[10px] hover:bg-neutral-600"
+              className="btn btn-danger btn-sm"
             >
               Remove
             </button>
@@ -536,45 +528,31 @@ export function MastersManager({
       </div>
 
       {/* Compatibility */}
-      <div className="space-y-2 rounded-md border border-neutral-700 bg-neutral-950/60 p-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-              Point compatibility
-            </h3>
+      <div className="mm-section">
+        <div className="mm-section-head">
+          <div className="mm-compat-summary">
+            <h3 className="sc-section-label">Point compatibility</h3>
             {compatibility && (
-              <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                  compatibility.ok
-                    ? 'bg-emerald-900/60 text-emerald-300'
-                    : 'bg-red-950/70 text-red-300'
-                }`}
-              >
+              <span className={`badge ${compatibility.ok ? 'badge-green' : 'badge-red'}`}>
                 {compatibility.ok
                   ? `All ${compatibility.checkedGlyphs} glyph(s) compatible`
                   : `${incompatible.length} incompatible glyph(s)`}
               </span>
             )}
             {compatibility && (
-              <span
-                className={`rounded px-1.5 py-0.5 text-[10px] ${
-                  compatibility.groupsCompatible
-                    ? 'bg-emerald-900/40 text-emerald-300'
-                    : 'bg-amber-950/70 text-amber-300'
-                }`}
-              >
+              <span className={`badge ${compatibility.groupsCompatible ? 'badge-green' : 'badge-amber'}`}>
                 {compatibility.groupsCompatible
                   ? 'groups.plist compatible'
                   : `${compatibility.groupIssues.length} group issue(s)`}
               </span>
             )}
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="mm-compat-actions">
             <button
               type="button"
               onClick={() => onAutoFix()}
               disabled={busy || !compatibility || incompatible.length === 0}
-              className="rounded-md bg-emerald-700 px-2.5 py-1 text-[10px] font-medium hover:bg-emerald-600 disabled:opacity-40"
+              className="btn btn-primary btn-sm"
             >
               Auto-Fix all
             </button>
@@ -582,7 +560,7 @@ export function MastersManager({
               type="button"
               onClick={onHarmonizeGroups}
               disabled={busy || !compatibility || compatibility.groupsCompatible}
-              className="rounded-md bg-sky-700 px-2.5 py-1 text-[10px] font-medium hover:bg-sky-600 disabled:opacity-40"
+              className="btn btn-blue btn-sm"
             >
               Harmonize groups
             </button>
@@ -590,7 +568,7 @@ export function MastersManager({
               type="button"
               onClick={onUndo}
               disabled={busy || !canUndo}
-              className="rounded-md bg-neutral-700 px-2.5 py-1 text-[10px] font-medium hover:bg-neutral-600 disabled:opacity-40"
+              className="btn btn-sm"
             >
               Undo fix
             </button>
@@ -598,65 +576,55 @@ export function MastersManager({
               type="button"
               onClick={onRedo}
               disabled={busy || !canRedo}
-              className="rounded-md bg-neutral-700 px-2.5 py-1 text-[10px] font-medium hover:bg-neutral-600 disabled:opacity-40"
+              className="btn btn-sm"
             >
               Redo
             </button>
           </div>
         </div>
         {compatibility && !compatibility.groupsCompatible && (
-          <ul className="list-disc space-y-1 rounded-md border border-amber-700/50 bg-amber-950/30 p-2 pl-5 text-[10px] text-amber-300">
+          <ul className="warn-list">
             {compatibility.groupIssues.map((issue) => (
               <li key={issue.groupName}>{issue.message}</li>
             ))}
           </ul>
         )}
-        <label className="flex items-center gap-2 text-[10px] text-neutral-400">
+        <label className="ki-check-row">
           <input
             type="checkbox"
             checked={showAllGlyphs}
             onChange={(e) => setShowAllGlyphs(e.target.checked)}
+            className="sc-check"
           />
           Show all glyphs including compatible badges
         </label>
-        <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
+        <div className="mm-glyph-list">
           {!compatibility && (
-            <p className="text-[11px] text-neutral-500">
-              Add a second master to inspect point compatibility.
-            </p>
+            <p className="mm-note">Add a second master to inspect point compatibility.</p>
           )}
           {compatibility && glyphRows.length === 0 && (
-            <p className="text-[11px] text-emerald-400">No incompatible glyphs.</p>
+            <p className="mm-note text-green" style={{ color: 'var(--green-text)' }}>No incompatible glyphs.</p>
           )}
           {glyphRows.map((entry) => (
-            <div
-              key={entry.glyphName}
-              className="flex flex-wrap items-center gap-1.5 rounded-md border border-neutral-800 bg-neutral-900/70 px-2 py-1"
-            >
-              <span className="min-w-24 font-mono text-[11px] text-neutral-200">{entry.glyphName}</span>
+            <div key={entry.glyphName} className="compat-row">
+              <span className="compat-row-name">{entry.glyphName}</span>
               {entry.compatible ? (
-                <span className="rounded bg-emerald-900/50 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                  ✓ compatible
-                </span>
+                <span className="badge badge-green">✓ compatible</span>
               ) : (
                 entry.issues.map((issue) => (
-                  <span
-                    key={issue.kind}
-                    className="rounded bg-red-950/60 px-1.5 py-0.5 text-[10px] text-red-300"
-                    title={issue.message}
-                  >
+                  <span key={issue.kind} className="compat-issue" title={issue.message}>
                     {issue.kind}
                   </span>
                 ))
               )}
               {!entry.compatible && (
-                <span className="ml-auto flex flex-wrap gap-1">
+                <span className="compat-row-actions">
                   {entry.fixable.autoFix && (
                     <button
                       type="button"
                       onClick={() => onAutoFix(entry.glyphName)}
                       disabled={busy}
-                      className="rounded bg-emerald-800 px-1.5 py-0.5 text-[10px] hover:bg-emerald-700 disabled:opacity-40"
+                      className="btn btn-primary btn-sm"
                     >
                       Auto-Fix
                     </button>
@@ -666,7 +634,7 @@ export function MastersManager({
                       type="button"
                       onClick={() => onDecomposeAll(entry.glyphName)}
                       disabled={busy}
-                      className="rounded bg-sky-800 px-1.5 py-0.5 text-[10px] hover:bg-sky-700 disabled:opacity-40"
+                      className="btn btn-blue btn-sm"
                     >
                       Decompose in all masters
                     </button>
@@ -676,7 +644,7 @@ export function MastersManager({
                       type="button"
                       onClick={() => onPromoteLines(entry.glyphName)}
                       disabled={busy}
-                      className="rounded bg-amber-800 px-1.5 py-0.5 text-[10px] hover:bg-amber-700 disabled:opacity-40"
+                      className="btn btn-amber btn-sm"
                     >
                       Promote line → cubic
                     </button>
@@ -686,7 +654,7 @@ export function MastersManager({
                       type="button"
                       onClick={() => onHighlightInAi(entry.glyphName)}
                       disabled={busy || !canHighlightInAi}
-                      className="rounded bg-neutral-700 px-1.5 py-0.5 text-[10px] hover:bg-neutral-600 disabled:opacity-40"
+                      className="btn btn-sm"
                       title={canHighlightInAi ? 'Highlight mismatch on Illustrator artboard' : 'Open an Illustrator document first'}
                     >
                       Highlight in AI

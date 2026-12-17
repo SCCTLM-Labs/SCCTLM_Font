@@ -42,11 +42,11 @@ export interface KerningInspectorProps {
 }
 
 const SOURCE_STYLE: Record<KerningSource, string> = {
-  exact: 'bg-amber-900/60 text-amber-200',
-  'glyph-group': 'bg-sky-900/60 text-sky-200',
-  'group-glyph': 'bg-violet-900/60 text-violet-200',
-  'group-group': 'bg-emerald-900/60 text-emerald-200',
-  none: 'bg-neutral-800 text-neutral-400',
+  exact: 'badge ki-source-exact',
+  'glyph-group': 'badge ki-source-glyph-group',
+  'group-glyph': 'badge ki-source-group-glyph',
+  'group-group': 'badge ki-source-group-group',
+  none: 'badge ki-source-none',
 };
 const SOURCE_TEXT: Record<KerningSource, string> = {
   exact: 'Exact exception',
@@ -123,8 +123,8 @@ function NumericField({
     setDraft(null);
   };
   return (
-    <label className="block space-y-1 text-[11px] text-neutral-400">
-      {label}
+    <label className="field">
+      <span className="field-label">{label}</span>
       <input
         type="number"
         step="1"
@@ -139,7 +139,7 @@ function NumericField({
             event.currentTarget.blur();
           }
         }}
-        className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-sky-600 disabled:opacity-40"
+        className="sc-input sc-number tabular"
       />
     </label>
   );
@@ -227,16 +227,16 @@ export function KerningInspector({
   const customAlreadySaved = proofingStrings.includes(text.trim()) && text.trim().length > 0;
 
   return (
-    <div className="space-y-3 text-xs">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Kerning &amp; metrics</h3>
-        <div className="flex gap-1.5">
+    <div className="ki-wrap">
+      <div className="ki-head">
+        <h3 className="sc-card-title">Kerning &amp; metrics</h3>
+        <div className="sc-row sc-row-tight">
           <button
             type="button"
             onClick={onUndo}
             disabled={!canUndo}
             title="Undo (Ctrl+Z)"
-            className="rounded-md bg-neutral-700 px-2 py-1 text-[11px] font-medium hover:bg-neutral-600 disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn btn-sm"
           >
             Undo
           </button>
@@ -245,15 +245,15 @@ export function KerningInspector({
             onClick={onRedo}
             disabled={!canRedo}
             title="Redo (Ctrl+Y)"
-            className="rounded-md bg-neutral-700 px-2 py-1 text-[11px] font-medium hover:bg-neutral-600 disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn btn-sm"
           >
             Redo
           </button>
         </div>
       </div>
 
-      <section className="space-y-2 rounded-md border border-neutral-700 bg-neutral-800/40 p-2.5">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Proofing string</h4>
+      <section className="ki-section">
+        <h4 className="sc-section-label">Proofing string</h4>
         <select
           value={selectedOptionText}
           onChange={(event) => {
@@ -266,7 +266,8 @@ export function KerningInspector({
               if (proofingStrings[index] !== undefined) onSelectText(proofingStrings[index]);
             }
           }}
-          className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-sky-600"
+          aria-label="Proofing string preset"
+          className="sc-select"
         >
           <option value="">Custom text…</option>
           {PROOFING_PRESETS.map((preset) => (
@@ -285,29 +286,30 @@ export function KerningInspector({
           onChange={(event) => onSelectText(event.target.value)}
           rows={3}
           spellCheck={false}
-          className="w-full resize-y rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs text-neutral-100 outline-none focus:border-sky-600"
+          aria-label="Proofing text"
+          className="sc-textarea"
         />
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="sc-row sc-row-tight">
           <button
             type="button"
             onClick={() => onAddProofingString(text)}
             disabled={!text.trim() || customAlreadySaved}
-            className="rounded-md bg-sky-700 px-2 py-1 text-[11px] font-medium hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn btn-blue btn-sm"
           >
             Save custom
           </button>
           {proofingStrings.length > 0 && (
-            <span className="text-[10px] text-neutral-500">{proofingStrings.length} saved in lib.plist</span>
+            <span className="fs-xs muted">{proofingStrings.length} saved in lib.plist</span>
           )}
         </div>
         {proofingStrings.length > 0 && (
-          <ul className="max-h-24 space-y-1 overflow-y-auto rounded-md border border-neutral-700 bg-neutral-900/60 p-1.5">
+          <ul className="ki-saved-list">
             {proofingStrings.map((saved, index) => (
-              <li key={`${index}-${saved}`} className="flex items-center gap-1.5">
+              <li key={`${index}-${saved}`}>
                 <button
                   type="button"
                   onClick={() => onSelectText(saved)}
-                  className="min-w-0 flex-1 truncate text-left text-[11px] text-neutral-300 hover:text-sky-300"
+                  className="ki-saved-open"
                   title={saved}
                 >
                   {saved}
@@ -315,7 +317,7 @@ export function KerningInspector({
                 <button
                   type="button"
                   onClick={() => onRemoveProofingString(saved)}
-                  className="rounded px-1 text-[10px] text-red-300 hover:bg-red-900/50"
+                  className="ki-saved-remove"
                   aria-label={`Remove saved proofing string ${saved}`}
                 >
                   ✕
@@ -326,11 +328,11 @@ export function KerningInspector({
         )}
       </section>
 
-      <section className="space-y-2 rounded-md border border-neutral-700 bg-neutral-800/40 p-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Glyph metrics</h4>
+      <section className="ki-section">
+        <div className="ki-section-head">
+          <h4 className="sc-section-label">Glyph metrics</h4>
           {selectedGlyphName && (
-            <span className="font-mono text-[11px] text-neutral-300">
+            <span className="mono fs-xs muted">
               {selectedGlyphName} {glyphChar(selectedGlyphName, glyphs)}
             </span>
           )}
@@ -338,7 +340,8 @@ export function KerningInspector({
         <select
           value={selectedGlyphName ?? ''}
           onChange={(event) => onSelectGlyph(event.target.value)}
-          className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-sky-600"
+          aria-label="Selected glyph"
+          className="sc-select"
         >
           {Object.keys(glyphs)
             .sort()
@@ -350,7 +353,7 @@ export function KerningInspector({
         </select>
         {selectedGlyphData ? (
           <>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="ki-metric-grid">
               <NumericField
                 key={`${selectedGlyphName}-lsb`}
                 label="LSB"
@@ -370,24 +373,24 @@ export function KerningInspector({
                 onCommit={(value) => onSetMetric(selectedGlyphData.name, 'width', value)}
               />
             </div>
-            <label className="flex items-center gap-2 text-[11px] text-neutral-400">
+            <label className="ki-check-row">
               <input
                 type="checkbox"
                 checked={isMetricLocked(selectedGlyphData)}
                 onChange={(event) => onSetMetricLock(selectedGlyphData.name, event.target.checked)}
-                className="h-3.5 w-3.5 accent-amber-500"
+                className="sc-check"
               />
               Lock composed glyph against automatic base propagation
             </label>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="space-y-1 text-[11px] text-neutral-400">
-                Kern 1 group (left)
+            <div className="sc-grid-2">
+              <label className="field">
+                <span className="field-label">Kern 1 group (left)</span>
                 <select
                   value={leftGroup ?? ''}
                   onChange={(event) =>
                     onAssignGlyphToGroup(1, selectedGlyphData.name, event.target.value || null)
                   }
-                  className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100"
+                  className="sc-select"
                 >
                   <option value="">None</option>
                   {leftGroups.map((name) => (
@@ -397,14 +400,14 @@ export function KerningInspector({
                   ))}
                 </select>
               </label>
-              <label className="space-y-1 text-[11px] text-neutral-400">
-                Kern 2 group (right)
+              <label className="field">
+                <span className="field-label">Kern 2 group (right)</span>
                 <select
                   value={rightGroup ?? ''}
                   onChange={(event) =>
                     onAssignGlyphToGroup(2, selectedGlyphData.name, event.target.value || null)
                   }
-                  className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100"
+                  className="sc-select"
                 >
                   <option value="">None</option>
                   {rightGroups.map((name) => (
@@ -415,13 +418,14 @@ export function KerningInspector({
                 </select>
               </label>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="flex gap-1">
+            <div className="sc-grid-2">
+              <div className="sc-row sc-row-tight">
                 <input
                   value={newLeftSuffix}
                   onChange={(event) => setNewLeftSuffix(event.target.value)}
                   placeholder="new kern1 suffix"
-                  className="min-w-0 flex-1 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-neutral-100 outline-none focus:border-sky-600"
+                  aria-label="New kern1 suffix"
+                  className="sc-input grow"
                 />
                 <button
                   type="button"
@@ -432,17 +436,19 @@ export function KerningInspector({
                     onAssignGlyphToGroup(1, selectedGlyphData.name, `public.kern1.${suffix}`);
                     setNewLeftSuffix('');
                   }}
-                  className="rounded-md bg-neutral-700 px-2 py-1 text-[11px] hover:bg-neutral-600 disabled:opacity-40"
+                  className="btn btn-sm"
+                  title="Create kern1 group"
                 >
                   +
                 </button>
               </div>
-              <div className="flex gap-1">
+              <div className="sc-row sc-row-tight">
                 <input
                   value={newRightSuffix}
                   onChange={(event) => setNewRightSuffix(event.target.value)}
                   placeholder="new kern2 suffix"
-                  className="min-w-0 flex-1 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-neutral-100 outline-none focus:border-sky-600"
+                  aria-label="New kern2 suffix"
+                  className="sc-input grow"
                 />
                 <button
                   type="button"
@@ -453,7 +459,8 @@ export function KerningInspector({
                     onAssignGlyphToGroup(2, selectedGlyphData.name, `public.kern2.${suffix}`);
                     setNewRightSuffix('');
                   }}
-                  className="rounded-md bg-neutral-700 px-2 py-1 text-[11px] hover:bg-neutral-600 disabled:opacity-40"
+                  className="btn btn-sm"
+                  title="Create kern2 group"
                 >
                   +
                 </button>
@@ -461,25 +468,25 @@ export function KerningInspector({
             </div>
           </>
         ) : (
-          <p className="text-[11px] text-neutral-500">No glyphs in workspace.</p>
+          <p className="mm-note">No glyphs in workspace.</p>
         )}
       </section>
 
-      <section className="space-y-2 rounded-md border border-neutral-700 bg-neutral-800/40 p-2.5">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Active pair</h4>
+      <section className="ki-section">
+        <h4 className="sc-section-label">Active pair</h4>
         {selectedPair && pairInfo ? (
           <>
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[11px] text-neutral-200">
+            <div className="ki-pair-head">
+              <span className="ki-pair-name">
                 {glyphChar(selectedPair.left, glyphs)} {selectedPair.left} × {glyphChar(selectedPair.right, glyphs)}{' '}
                 {selectedPair.right}
               </span>
-              <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${SOURCE_STYLE[pairInfo.match.source]}`}>
+              <span className={SOURCE_STYLE[pairInfo.match.source]}>
                 {SOURCE_TEXT[pairInfo.match.source]}
               </span>
             </div>
-            <div className="flex items-end gap-2">
-              <div className="flex-1">
+            <div className="sc-row" style={{ alignItems: 'flex-end' }}>
+              <div className="grow">
                 <NumericField
                   key={`${selectedPair.left}\u0000${selectedPair.right}`}
                   label="Pair value (writes exact exception)"
@@ -487,25 +494,38 @@ export function KerningInspector({
                   onCommit={(value) => onSetPairKern(selectedPair.left, selectedPair.right, value)}
                 />
               </div>
+              <span
+                className={`ki-delta-pill ${
+                  pairInfo.match.value > 0
+                    ? 'is-positive'
+                    : pairInfo.match.value < 0
+                      ? 'is-negative'
+                      : ''
+                }`}
+                aria-label={`Current pair kerning ${formatNumber(pairInfo.match.value)}`}
+              >
+                {pairInfo.match.value > 0 ? `+${formatNumber(pairInfo.match.value)}` : formatNumber(pairInfo.match.value)}
+              </span>
               <button
                 type="button"
                 onClick={() => onRemovePairKern(selectedPair.left, selectedPair.right)}
                 disabled={!pairInfo.hasExact}
                 title="Remove the exact exception and fall back to group kerning"
-                className="mb-0.5 rounded-md bg-neutral-700 px-2 py-1 text-[11px] hover:bg-neutral-600 disabled:cursor-not-allowed disabled:opacity-40"
+                className="btn btn-sm"
+                style={{ marginBottom: 1 }}
               >
                 Remove exception
               </button>
             </div>
             {pairInfo.match.source !== 'exact' && pairInfo.match.source !== 'none' && pairInfo.match.leftKey && pairInfo.match.rightKey && (
-              <p className="text-[10px] text-neutral-500">
+              <p className="ki-inherit-note">
                 Inherited from {pairInfo.match.leftKey} × {pairInfo.match.rightKey} ({formatNumber(pairInfo.match.value)}). Editing
                 creates an exact exception.
               </p>
             )}
             {pairInfo.leftGroup && pairInfo.rightGroup && (
-              <div className="rounded-md border border-neutral-700 bg-neutral-900/50 p-2">
-                <p className="mb-1 font-mono text-[10px] text-neutral-400">
+              <div className="ki-group-pair">
+                <p className="ki-group-pair-name">
                   Group pair: {pairInfo.leftGroup} × {pairInfo.rightGroup}
                 </p>
                 <NumericField
@@ -518,32 +538,30 @@ export function KerningInspector({
             )}
           </>
         ) : (
-          <p className="text-[11px] text-neutral-500">Click between two glyphs on the canvas to select a pair.</p>
+          <p className="mm-note">Click between two glyphs on the canvas to select a pair.</p>
         )}
       </section>
 
-      <section className="space-y-1.5 rounded-md border border-neutral-700 bg-neutral-800/40 p-2.5">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Pair navigator</h4>
-        <div className="flex max-h-36 flex-wrap gap-1 overflow-y-auto">
+      <section className="ki-section">
+        <h4 className="sc-section-label">Pair navigator</h4>
+        <div className="pair-nav">
           {pairList.map((entry) => {
             const match = lookupKerning(entry.left, entry.right, kerning, groups);
             const isSelected =
               selectedPair !== null && selectedPair.left === entry.left && selectedPair.right === entry.right;
+            const tone =
+              match.source === 'exact'
+                ? 'is-exact'
+                : match.source !== 'none'
+                  ? 'is-group'
+                  : 'is-none';
             return (
               <button
                 key={entry.key}
                 type="button"
                 onClick={() => onSelectPair(entry.left, entry.right)}
                 title={`${entry.left} × ${entry.right} — ${formatNumber(match.value)} (${SOURCE_TEXT[match.source]})`}
-                className={`rounded px-1.5 py-0.5 font-mono text-[11px] ${
-                  isSelected
-                    ? 'bg-sky-700 text-white'
-                    : match.source === 'exact'
-                      ? 'bg-amber-900/50 text-amber-200 hover:bg-amber-800/60'
-                      : match.source !== 'none'
-                        ? 'bg-neutral-700 text-neutral-200 hover:bg-neutral-600'
-                        : 'bg-neutral-800 text-neutral-400 hover:bg-neutral-700'
-                }`}
+                className={`pair-chip ${tone} ${isSelected ? 'is-selected' : ''}`}
               >
                 {entry.label}
                 {match.source !== 'none' ? ` ${formatNumber(match.value)}` : ''}

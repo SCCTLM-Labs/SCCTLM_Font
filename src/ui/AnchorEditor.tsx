@@ -30,10 +30,10 @@ export interface AnchorEditorProps {
 }
 
 const STATUS_DOT: Record<GlyphStatus, string> = {
-  empty: 'bg-neutral-600',
-  direct: 'bg-emerald-400',
-  component: 'bg-sky-400',
-  overridden: 'bg-amber-400',
+  empty: 'dot empty',
+  direct: 'dot direct',
+  component: 'dot component',
+  overridden: 'dot overridden',
 };
 
 function formatNumber(value: number): string {
@@ -217,9 +217,11 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
 
   if (!glyph) {
     return (
-      <section className="space-y-2 rounded-lg border border-neutral-700 bg-neutral-800/60 p-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Anchors &amp; diacritics</h2>
-        <p className="text-[11px] text-neutral-500">Select a glyph cell with artwork to edit anchors or diacritic offsets.</p>
+      <section className="sc-card">
+        <div className="sc-card-head">
+          <h2 className="sc-card-title">Anchors &amp; diacritics</h2>
+        </div>
+        <div className="sc-empty">Select a glyph cell with artwork to edit anchors or diacritic offsets.</div>
       </section>
     );
   }
@@ -231,39 +233,40 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
   const isComposed = components.length > 0;
 
   return (
-    <section className="space-y-2 rounded-lg border border-neutral-700 bg-neutral-800/60 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Anchors &amp; diacritics</h2>
-        <span className="flex items-center gap-1.5 text-[10px] text-neutral-300">
-          <span className={`h-2 w-2 rounded-full ${STATUS_DOT[status]}`} />
+    <section className="sc-card">
+      <div className="sc-card-head">
+        <h2 className="sc-card-title">Anchors &amp; diacritics</h2>
+        <span className="badge badge-muted">
+          <span className={STATUS_DOT[status]} />
           {glyph.name} · {status}
         </span>
       </div>
 
+      <div className="sc-stack">
       {view && (
         <svg
           ref={svgRef}
           viewBox={view.viewBox}
           preserveAspectRatio="xMidYMid meet"
-          className="h-56 w-full touch-none select-none rounded-md border border-neutral-700 bg-neutral-900"
+          className="anchor-stage"
           onPointerMove={(e) => moveDraggedAnchor(e, false)}
           onPointerUp={(e) => moveDraggedAnchor(e, true)}
           onPointerCancel={(e) => moveDraggedAnchor(e, true)}
           onDoubleClick={handleDoubleClick}
         >
-          <line x1={view.vbX} x2={view.vbX + view.vbW} y1={0} y2={0} stroke="#3f3f46" strokeWidth={view.strokeWidth} strokeDasharray="10 8" />
+          <line x1={view.vbX} x2={view.vbX + view.vbW} y1={0} y2={0} stroke="#4a4a4a" strokeWidth={view.strokeWidth} strokeDasharray="10 8" />
           <line
             x1={glyph.advanceWidth}
             x2={glyph.advanceWidth}
             y1={-(view.vbY + view.vbH)}
             y2={-view.vbY}
-            stroke="#0ea5e9"
+            stroke="#378EF0"
             strokeWidth={view.strokeWidth}
             strokeDasharray="8 8"
           />
-          <line x1={0} x2={0} y1={-(view.vbY + view.vbH)} y2={-view.vbY} stroke="#3f3f46" strokeWidth={view.strokeWidth} />
+          <line x1={0} x2={0} y1={-(view.vbY + view.vbH)} y2={-view.vbY} stroke="#4a4a4a" strokeWidth={view.strokeWidth} />
           <g transform="scale(1,-1)">
-            {view.d && <path d={view.d} fill="#d4d4d8" fillOpacity={0.78} fillRule="evenodd" />}
+            {view.d && <path d={view.d} fill="#dcdcdc" fillOpacity={0.8} fillRule="evenodd" />}
           </g>
           {anchors.map((anchor) => {
             const active = selectedAnchor === anchor.name;
@@ -276,9 +279,9 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
                   cx={cx}
                   cy={cy}
                   r={view.markerRadius}
-                  fill={active ? '#38bdf8' : '#f59e0b'}
-                  fillOpacity={dragging ? 1 : 0.85}
-                  stroke="#111827"
+                  fill={active ? '#378EF0' : '#FDB716'}
+                  fillOpacity={dragging ? 1 : 0.88}
+                  stroke="#171717"
                   strokeWidth={view.strokeWidth * 0.6}
                   style={{ cursor: busy ? 'default' : 'grab' }}
                   onPointerDown={(e) => handleAnchorPointerDown(e, anchor.name)}
@@ -287,7 +290,7 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
                   x={cx + view.markerRadius * 1.2}
                   y={cy - view.markerRadius * 0.6}
                   fontSize={view.markerRadius * 1.45}
-                  fill={active ? '#7dd3fc' : '#fcd34d'}
+                  fill={active ? '#9cc8ff' : '#ffe1a0'}
                   style={{ userSelect: 'none' }}
                 >
                   {anchor.name}
@@ -298,11 +301,12 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
         </svg>
       )}
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="anchor-toolbar">
         <select
           value={newAnchorName}
           onChange={(e) => setNewAnchorName(e.target.value)}
-          className="rounded-md border border-neutral-700 bg-neutral-900 px-1.5 py-1 text-[10px] text-neutral-200"
+          aria-label="Anchor name"
+          className="sc-select"
         >
           {anchorOptions.map((name) => (
             <option key={name} value={name}>
@@ -310,58 +314,56 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          onClick={handleAddAnchor}
-          disabled={busy}
-          className="rounded-md bg-neutral-700 px-2 py-1 text-[10px] font-medium hover:bg-neutral-600 disabled:opacity-40"
-        >
+        <button type="button" onClick={handleAddAnchor} disabled={busy} className="btn btn-blue btn-sm">
           Add anchor
         </button>
         <button
           type="button"
           onClick={handleDeleteAnchor}
           disabled={busy || !selectedAnchor}
-          className="rounded-md bg-neutral-700 px-2 py-1 text-[10px] font-medium hover:bg-neutral-600 disabled:opacity-40"
+          className="btn btn-sm"
         >
           Delete selected
         </button>
-        <span className="text-[10px] text-neutral-500">Double-click canvas to place · drag to move</span>
+        <span className="anchor-hint">Double-click canvas to place · drag to move</span>
       </div>
 
       {selectedAnchorData && (
-        <div className="rounded-md border border-neutral-700 bg-neutral-900/60 p-1.5 text-[10px] text-neutral-300">
-          <span className="text-amber-300">{selectedAnchorData.name}</span> · x {formatNumber(selectedAnchorData.x)} · y{' '}
-          {formatNumber(selectedAnchorData.y)}
+        <div className="sc-row sc-row-tight">
+          <span className="anchor-readout">
+            <span className="text-amber">{selectedAnchorData.name}</span>
+            <span className="muted">x</span> {formatNumber(selectedAnchorData.x)}
+            <span className="muted">y</span> {formatNumber(selectedAnchorData.y)}
+          </span>
         </div>
       )}
 
       {anchors.length === 0 && (
-        <p className="text-[10px] text-neutral-500">
+        <p className="mm-note">
           No anchors yet. Base glyphs use top/bottom/horn/stroke; marks use _top/_bottom/_horn/_stroke (and top on stacking marks).
         </p>
       )}
 
       {isComposed && (
-        <div className="space-y-1.5 rounded-md border border-neutral-700 bg-neutral-900/60 p-2">
-          <div className="text-[10px] font-medium text-neutral-300">Per-glyph diacritic nudges</div>
+        <div className="sc-subcard sc-stack sc-stack-md">
+          <div className="sc-section-label">Per-glyph diacritic nudges</div>
           {diacriticComponents.length === 0 ? (
-            <p className="text-[10px] text-neutral-500">Only a base component is present.</p>
+            <p className="mm-note">Only a base component is present.</p>
           ) : (
             diacriticComponents.map((component, index) => {
               const delta = deltas[component.base] ?? { x: 0, y: 0 };
               const key = `${component.base}-${index}`;
               return (
-                <div key={key} className="space-y-1 rounded border border-neutral-800 bg-neutral-950/60 p-1.5">
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span className="truncate text-sky-300">{component.base}</span>
-                    <span className="text-neutral-500">
+                <div key={key} className="delta-card">
+                  <div className="delta-head">
+                    <span className="delta-name">{component.base}</span>
+                    <span className="muted tabular">
                       offset {formatNumber(component.xOffset ?? 0)}, {formatNumber(component.yOffset ?? 0)}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <label className="flex items-center gap-1 text-[10px] text-neutral-400">
-                      dx
+                  <div className="sc-row sc-row-tight">
+                    <label className="field">
+                      <span className="field-label">dx</span>
                       <input
                         type="number"
                         step={1}
@@ -371,11 +373,12 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
                           const value = Number(e.target.value);
                           if (Number.isFinite(value)) handleDeltaChange(component.base, { x: value, y: delta.y });
                         }}
-                        className="w-14 rounded border border-neutral-700 bg-neutral-900 px-1 py-0.5 text-[10px] text-neutral-100"
+                        className="sc-input sc-number"
+                        style={{ width: 56, height: 22 }}
                       />
                     </label>
-                    <label className="flex items-center gap-1 text-[10px] text-neutral-400">
-                      dy
+                    <label className="field">
+                      <span className="field-label">dy</span>
                       <input
                         type="number"
                         step={1}
@@ -385,46 +388,53 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
                           const value = Number(e.target.value);
                           if (Number.isFinite(value)) handleDeltaChange(component.base, { x: delta.x, y: value });
                         }}
-                        className="w-14 rounded border border-neutral-700 bg-neutral-900 px-1 py-0.5 text-[10px] text-neutral-100"
+                        className="sc-input sc-number"
+                        style={{ width: 56, height: 22 }}
                       />
                     </label>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleDeltaChange(component.base, { x: delta.x - 1, y: delta.y })}
-                      className="rounded bg-neutral-700 px-1.5 py-0.5 text-[10px] hover:bg-neutral-600 disabled:opacity-40"
-                    >
-                      ←
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleDeltaChange(component.base, { x: delta.x + 1, y: delta.y })}
-                      className="rounded bg-neutral-700 px-1.5 py-0.5 text-[10px] hover:bg-neutral-600 disabled:opacity-40"
-                    >
-                      →
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleDeltaChange(component.base, { x: delta.x, y: delta.y - 1 })}
-                      className="rounded bg-neutral-700 px-1.5 py-0.5 text-[10px] hover:bg-neutral-600 disabled:opacity-40"
-                    >
-                      ↓
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleDeltaChange(component.base, { x: delta.x, y: delta.y + 1 })}
-                      className="rounded bg-neutral-700 px-1.5 py-0.5 text-[10px] hover:bg-neutral-600 disabled:opacity-40"
-                    >
-                      ↑
-                    </button>
+                    <div className="nudge-group" role="group" aria-label={`Nudge ${component.base}`}>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title="Move left 1"
+                        onClick={() => handleDeltaChange(component.base, { x: delta.x - 1, y: delta.y })}
+                        className="btn btn-ghost btn-icon"
+                      >
+                        ←
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title="Move right 1"
+                        onClick={() => handleDeltaChange(component.base, { x: delta.x + 1, y: delta.y })}
+                        className="btn btn-ghost btn-icon"
+                      >
+                        →
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title="Move down 1"
+                        onClick={() => handleDeltaChange(component.base, { x: delta.x, y: delta.y - 1 })}
+                        className="btn btn-ghost btn-icon"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title="Move up 1"
+                        onClick={() => handleDeltaChange(component.base, { x: delta.x, y: delta.y + 1 })}
+                        className="btn btn-ghost btn-icon"
+                      >
+                        ↑
+                      </button>
+                    </div>
                     <button
                       type="button"
                       disabled={busy || (delta.x === 0 && delta.y === 0)}
                       onClick={() => handleDeltaChange(component.base, { x: 0, y: 0 })}
-                      className="rounded bg-neutral-700 px-1.5 py-0.5 text-[10px] hover:bg-neutral-600 disabled:opacity-40"
+                      className="btn btn-sm"
                     >
                       Reset
                     </button>
@@ -433,11 +443,12 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
               );
             })
           )}
-          <p className="text-[9px] text-neutral-500">
+          <p className="mm-note">
             Deltas are stored per glyph in &lt;lib&gt; com.scctlm.componentDeltas and preserved on regeneration.
           </p>
         </div>
       )}
+      </div>
     </section>
   );
 }

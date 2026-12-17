@@ -190,6 +190,7 @@ export function App() {
   const [selectedPair, setSelectedPair] = useState<SelectedPair | null>(null);
   const [selectedGlyphName, setSelectedGlyphName] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'glyphs' | 'proofing' | 'masters' | 'workspace'>('glyphs');
 
   const metrics = useMemo(() => extractGuideMetrics(guides), [guides]);
   const [fontInfo, setFontInfo] = useState<FontInfo>(() => defaultFontInfo(metrics));
@@ -1118,334 +1119,520 @@ export function App() {
     });
 
   const buttonsDisabled = busy || !client;
+  const glyphCount = Object.keys(glyphs).length;
+  const kernRowCount = Object.keys(kerningState.kerning).length;
+  const exportLabel = fontInfo.familyName;
+
+  const tabs: Array<{ id: typeof activeTab; label: string; count?: number }> = [
+    { id: 'glyphs', label: 'Glyphs', count: glyphCount },
+    { id: 'proofing', label: 'Proofing' },
+    { id: 'masters', label: 'Masters', count: masterSnapshots.length },
+    { id: 'workspace', label: 'Workspace' },
+  ];
+
+  const renderTabIcon = (id: typeof activeTab) => {
+    switch (id) {
+      case 'glyphs':
+        return (
+          <svg className="tab-ic" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+        );
+      case 'proofing':
+        return (
+          <svg className="tab-ic" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7V4h16v3" />
+            <path d="M9 20h6" />
+            <path d="M12 4v16" />
+          </svg>
+        );
+      case 'masters':
+        return (
+          <svg className="tab-ic" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h10" />
+            <path d="M18 6h2" />
+            <circle cx="16" cy="6" r="2" />
+            <path d="M4 12h2" />
+            <path d="M10 12h10" />
+            <circle cx="8" cy="12" r="2" />
+            <path d="M4 18h8" />
+            <path d="M16 18h4" />
+            <circle cx="14" cy="18" r="2" />
+          </svg>
+        );
+      default:
+        return (
+          <svg className="tab-ic" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 15V3" />
+            <path d="m7 10 5 5 5-5" />
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          </svg>
+        );
+    }
+  };
 
   return (
-    <div className="min-h-full space-y-4 p-4 text-sm">
-      <header className="space-y-1">
-        <div className="flex items-baseline justify-between">
-          <h1 className="text-base font-semibold tracking-wide">SCCTLM Font</h1>
-          {version && <span className="text-[11px] text-neutral-400">AI {version}</span>}
-        </div>
-        <p className={`text-xs ${status.kind === 'error' ? 'text-red-400' : 'text-neutral-400'}`}>{status.message}</p>
-        {docInfo && <p className="truncate text-[11px] text-neutral-500">Document: {docInfo.name}</p>}
+    <div className="app-shell">
+      <header className="brand">
+        <span className="brand-mark" aria-hidden="true">F</span>
+        <span className="wordmark">
+          SCCTLM <b>Font</b>
+        </span>
+        {version && <span className="version-chip">AI {version}</span>}
+        <span
+          className={`status-dot ${status.kind === 'error' ? 'is-error' : client ? 'is-on' : ''}`}
+          title={client ? (docInfo ? `Connected — ${docInfo.name}` : 'Connected — no document') : 'Not inside Illustrator'}
+        />
+        <span className="doc-chip">
+          {docInfo ? (
+            <>
+              <span className="muted">Doc</span> <b>{docInfo.name}</b>
+            </>
+          ) : (
+            <span>No document</span>
+          )}
+        </span>
       </header>
 
-      <section className="space-y-2 rounded-lg border border-neutral-700 bg-neutral-800/60 p-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Illustrator bridge</h2>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={handleCreateGuides}
-            disabled={buttonsDisabled}
-            className="flex-1 rounded-md bg-neutral-700 px-3 py-2 text-xs font-medium hover:bg-neutral-600 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Create Guides
-          </button>
-          <button
-            type="button"
-            onClick={handleImport}
-            disabled={buttonsDisabled}
-            className="flex-1 rounded-md bg-sky-700 px-3 py-2 text-xs font-medium hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Import Selected Glyph (Test)
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="space-y-1 text-[11px] text-neutral-400">
-            Glyph name
-            <input
-              value={glyphName}
-              onChange={(e) => setGlyphName(e.target.value)}
-              className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs text-neutral-100 outline-none focus:border-sky-600"
-            />
-          </label>
-          <label className="space-y-1 text-[11px] text-neutral-400">
-            Unicode hex
-            <input
-              value={unicodeHex}
-              onChange={(e) => setUnicodeHex(e.target.value)}
-              placeholder="0041"
-              className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs text-neutral-100 outline-none focus:border-sky-600"
-            />
-          </label>
-        </div>
-        {units.length > 1 && (
-          <label className="block space-y-1 text-[11px] text-neutral-400">
-            Selected glyph unit
-            <select
-              value={selectedUnit}
-              onChange={(e) => setSelectedUnit(Number(e.target.value))}
-              className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs text-neutral-100"
-            >
-              {units.map((unit, index) => (
-                <option key={index} value={index}>
-                  #{index + 1} {unit.kind}
-                  {unit.name ? ` — ${unit.name}` : ''} ({unit.contours.length} contour
-                  {unit.contours.length === 1 ? '' : 's'})
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {guides.length > 0 && (
-          <p className="text-[11px] text-neutral-500">
-            Guides: {guides.map((g) => g.name).join(', ')} · scale {metrics.scale.toFixed(2)} · baseline {metrics.baselineY}
-          </p>
-        )}
-      </section>
+      <div className="status-banner" data-kind={status.kind} role="status">
+        {status.message}
+      </div>
 
-      <section className="space-y-2 rounded-lg border border-neutral-700 bg-neutral-800/60 p-3">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Outline preview</h2>
-          {loadedGlyph && <span className="text-[11px] text-neutral-300">{loadedGlyph.name}</span>}
-        </div>
-        <OutlinePreview glyph={loadedGlyph} />
-        {warnings.length > 0 && (
-          <ul className="list-disc space-y-1 rounded-md border border-amber-700/50 bg-amber-950/30 p-2 pl-5 text-[11px] text-amber-300">
-            {warnings.map((w, i) => (
-              <li key={i}>{w}</li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <UnicodeGrid
-        glyphs={glyphs}
-        busy={busy}
-        onAssignCell={handleAssignCell}
-        onBatchAssign={handleBatchAssign}
-        onGenerateVietnamese={handleGenerateVietnamese}
-        onSendToAI={handleSendToAI}
-        onDecompose={handleDecompose}
-        onSelectGlyph={setEditorGlyphName}
-      />
-
-      <AnchorEditor glyph={editorGlyph} glyphs={glyphs} busy={busy} onSaveGlyph={handleGlyphChange} />
-
-      <MastersManager
-        axes={designAxes}
-        masters={masterSnapshots.map((master) => ({
-          name: master.name,
-          styleName: master.styleName,
-          location: master.location,
-          glyphs: master.glyphs,
-          groups: master.groups,
-        }))}
-        instances={designInstances}
-        activeMaster={activeMasterName}
-        compatibility={compatibilityReport}
-        busy={busy}
-        canUndo={fixerCanUndo}
-        canRedo={fixerCanRedo}
-        onAxesChange={handleAxesChange}
-        onInstancesChange={handleInstancesChange}
-        onSwitchMaster={handleSwitchMaster}
-        onCloneMaster={handleCloneMaster}
-        onRemoveMaster={handleRemoveMaster}
-        onUpdateMasterLocation={handleUpdateMasterLocation}
-        onAutoFix={handleAutoFix}
-        onDecomposeAll={handleDecomposeAll}
-        onPromoteLines={handlePromoteLines}
-        onHarmonizeGroups={handleHarmonizeGroups}
-        onHighlightInAi={handleHighlightInAi}
-        onUndo={handleFixerUndo}
-        onRedo={handleFixerRedo}
-        onSaveProject={() => {
-          void run(handleSaveProject);
-        }}
-        onLoadProject={() => {
-          void run(handleLoadProject);
-        }}
-        canHighlightInAi={Boolean(client && docInfo)}
-      />
-
-      <section className="space-y-2 rounded-lg border border-neutral-700 bg-neutral-800/60 p-3">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Proofing &amp; kerning</h2>
-          <span className="text-[11px] text-neutral-500">
-            {Object.keys(glyphs).length} glyph(s) · {Object.keys(kerningState.kerning).length} kern row(s)
-          </span>
-        </div>
-        <div className="flex flex-wrap items-end gap-2 text-[11px] text-neutral-400">
-          <label className="space-y-1">
-            Font size
-            <input
-              type="number"
-              min={8}
-              max={240}
-              value={proofingFontSize}
-              onChange={(e) => setProofingFontSize(Math.max(8, Math.min(240, Number(e.target.value) || 8)))}
-              className="w-16 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-sky-600"
-            />
-          </label>
-          <label className="space-y-1">
-            Zoom
-            <select
-              value={proofingZoom}
-              onChange={(e) => setProofingZoom(Number(e.target.value))}
-              className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100"
-            >
-              {[0.5, 0.75, 1, 1.25, 1.5, 2].map((zoom) => (
-                <option key={zoom} value={zoom}>
-                  {Math.round(zoom * 100)}%
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1">
-            Line height
-            <input
-              type="number"
-              min={0.8}
-              max={3}
-              step={0.05}
-              value={proofingLineHeight}
-              onChange={(e) => setProofingLineHeight(Math.max(0.8, Math.min(3, Number(e.target.value) || 1.4)))}
-              className="w-16 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-sky-600"
-            />
-          </label>
-          <label className="space-y-1">
-            Tracking
-            <input
-              type="number"
-              step={1}
-              value={proofingTracking}
-              onChange={(e) => setProofingTracking(Number.isFinite(Number(e.target.value)) ? Number(e.target.value) : 0)}
-              className="w-16 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-sky-600"
-            />
-          </label>
-          <label className="space-y-1">
-            Mode
-            <select
-              value={proofingMode}
-              onChange={(e) => setProofingMode(e.target.value === 'waterfall' ? 'waterfall' : 'paragraph')}
-              className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100"
-            >
-              <option value="paragraph">Paragraph</option>
-              <option value="waterfall">Waterfall</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            onClick={() => setProofingTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-            className="rounded-md bg-neutral-700 px-2.5 py-1.5 text-xs font-medium hover:bg-neutral-600"
-          >
-            {proofingTheme === 'dark' ? 'Dark preview' : 'Light preview'}
-          </button>
-        </div>
-        <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
-          <ProofingCanvas
-            glyphs={glyphs}
-            kerning={kerningState.kerning}
-            groups={kerningState.groups}
-            variable={variableConfig}
-            text={proofingText}
-            unitsPerEm={metrics.unitsPerEm}
-            ascender={metrics.ascender ?? undefined}
-            descender={metrics.descender ?? undefined}
-            fontSize={proofingFontSize * proofingZoom}
-            lineHeight={proofingLineHeight}
-            tracking={proofingTracking}
-            theme={proofingTheme}
-            mode={proofingMode}
-            selectedPair={selectedPair}
-            selectedGlyph={selectedGlyphName}
-            onSelectPair={handleSelectPair}
-            onSelectGlyph={setSelectedGlyphName}
-            onSetPairKern={handleSetPairKern}
-            onSetMetric={handleSetMetric}
-            onBeginEdit={handleBeginEdit}
-            onEndEdit={handleEndEdit}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-          />
-          <KerningInspector
-            glyphs={glyphs}
-            kerning={kerningState.kerning}
-            groups={kerningState.groups}
-            proofingStrings={kerningState.proofingStrings}
-            text={proofingText}
-            selectedPair={selectedPair}
-            selectedGlyph={selectedGlyphName}
-            canUndo={kerningStore.canUndo()}
-            canRedo={kerningStore.canRedo()}
-            onSelectText={setProofingText}
-            onAddProofingString={handleAddProofingString}
-            onRemoveProofingString={handleRemoveProofingString}
-            onSelectPair={handleSelectPair}
-            onSelectGlyph={setSelectedGlyphName}
-            onSetPairKern={handleSetPairKern}
-            onRemovePairKern={handleRemovePairKern}
-            onSetGroupPairKern={handleSetGroupPairKern}
-            onSetMetric={handleSetMetric}
-            onAssignGlyphToGroup={handleAssignGlyphToGroup}
-            onSetMetricLock={handleSetMetricLock}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-          />
-        </div>
-      </section>
-
-      <section className="space-y-2 rounded-lg border border-neutral-700 bg-neutral-800/60 p-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">UFO v3 workspace</h2>
-        <label className="block space-y-1 text-[11px] text-neutral-400">
-          Workspace folder (.scctlm)
-          <input
-            value={workspacePath}
-            onChange={(e) => {
-              setWorkspacePath(e.target.value);
-              storeRef.current = null;
-            }}
-            spellCheck={false}
-            className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1.5 font-mono text-[11px] text-neutral-100 outline-none focus:border-sky-600"
-          />
-        </label>
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={busy || !getCepNode()}
-              className="rounded-md bg-emerald-700 px-3 py-2 text-xs font-medium hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Save .scctlm
-            </button>
-            <button
-              type="button"
-              onClick={handleLoad}
-              disabled={busy || !getCepNode()}
-              className="rounded-md bg-neutral-700 px-3 py-2 text-xs font-medium hover:bg-neutral-600 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Load .scctlm
-            </button>
-          </div>
-          <span className="text-[11px] text-neutral-500">
-            {Object.keys(glyphs).length} glyph(s) in workspace
-          </span>
-        </div>
-      </section>
-
-      <section className="space-y-2 rounded-lg border border-neutral-700 bg-neutral-800/60 p-3">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Static OTF export</h2>
-          <span className="text-[11px] text-neutral-500">
-            {Object.keys(glyphs).length} glyph(s) · {Object.keys(kerningState.groups).length} group(s)
-          </span>
-        </div>
-        <p className="text-[11px] text-neutral-400">
-          Compile the saved .scctlm workspace to a static CFF .otf with Vietnamese-safe vertical metrics,
-          GPOS kern/mark/mkmk and GSUB ccmp. Use Dev Test Build to bypass Windows font locks and Illustrator&apos;s
-          AdobeFnt*.lst cache.
-        </p>
+      <div className="workspace-bar">
+        <span className="ws-label">Master</span>
+        <select
+          className="sc-select ws-master"
+          value={activeMasterName}
+          onChange={(e) => handleSwitchMaster(e.target.value)}
+          aria-label="Active master"
+          disabled={busy}
+        >
+          {masterSnapshots.map((master) => (
+            <option key={master.name} value={master.name}>
+              {master.styleName || master.name}
+            </option>
+          ))}
+        </select>
+        <span className="ws-metric">
+          {glyphCount} glyph(s) · {kernRowCount} kern row(s)
+        </span>
+        <span className="bar-spacer" />
         <button
           type="button"
+          className="btn btn-primary btn-sm"
           onClick={() => setExportOpen(true)}
           disabled={busy}
-          className="rounded-md bg-emerald-700 px-3 py-2 text-xs font-medium hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          Export Static .otf…
+          Export…
         </button>
-      </section>
+      </div>
+
+      <nav className="tabs" role="tablist" aria-label="SCCTLM Font workspaces">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            className={`tab ${activeTab === tab.id ? 'on' : ''}`}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {renderTabIcon(tab.id)}
+            <span>{tab.label}</span>
+            {tab.count !== undefined && <span className="tab-count">{tab.count}</span>}
+          </button>
+        ))}
+      </nav>
+
+      {activeTab === 'glyphs' && (
+        <div className="glyphs-workspace" role="tabpanel" aria-label="Glyphs workspace">
+          <section className="sc-card bridge-panel glyphs-bridge">
+            <div className="sc-card-head">
+              <h2 className="sc-card-title">Illustrator bridge</h2>
+              {docInfo ? (
+                <span className="badge badge-green">
+                  <span className="dot direct" />
+                  {docInfo.name}
+                </span>
+              ) : (
+                <span className="badge badge-muted">
+                  <span className="dot empty" />
+                  No document
+                </span>
+              )}
+            </div>
+            <div className="sc-stack sc-stack-md">
+              <div className="sc-row bridge-actions">
+                <button
+                  type="button"
+                  onClick={handleCreateGuides}
+                  disabled={buttonsDisabled}
+                  className="btn"
+                >
+                  Create Guides
+                </button>
+                <button
+                  type="button"
+                  onClick={handleImport}
+                  disabled={buttonsDisabled}
+                  className="btn btn-blue"
+                >
+                  Import Selected Glyph (Test)
+                </button>
+              </div>
+              <div className="sc-grid-2">
+                <label className="field">
+                  <span className="field-label">Glyph name</span>
+                  <input
+                    value={glyphName}
+                    onChange={(e) => setGlyphName(e.target.value)}
+                    className="sc-input"
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">Unicode hex</span>
+                  <input
+                    value={unicodeHex}
+                    onChange={(e) => setUnicodeHex(e.target.value)}
+                    placeholder="0041"
+                    spellCheck={false}
+                    className="sc-input mono"
+                  />
+                </label>
+              </div>
+              {units.length > 1 && (
+                <label className="field">
+                  <span className="field-label">Selected glyph unit</span>
+                  <select
+                    value={selectedUnit}
+                    onChange={(e) => setSelectedUnit(Number(e.target.value))}
+                    className="sc-select"
+                  >
+                    {units.map((unit, index) => (
+                      <option key={index} value={index}>
+                        #{index + 1} {unit.kind}
+                        {unit.name ? ` — ${unit.name}` : ''} ({unit.contours.length} contour
+                        {unit.contours.length === 1 ? '' : 's'})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {guides.length > 0 && (
+                <p className="guides-summary">
+                  Guides: {guides.map((g) => g.name).join(', ')} · scale {metrics.scale.toFixed(2)} · baseline {metrics.baselineY}
+                </p>
+              )}
+            </div>
+          </section>
+
+          <div className="glyphs-grid">
+            <UnicodeGrid
+              glyphs={glyphs}
+              busy={busy}
+              onAssignCell={handleAssignCell}
+              onBatchAssign={handleBatchAssign}
+              onGenerateVietnamese={handleGenerateVietnamese}
+              onSendToAI={handleSendToAI}
+              onDecompose={handleDecompose}
+              onSelectGlyph={setEditorGlyphName}
+            />
+          </div>
+
+          <div className="glyphs-anchor">
+            <AnchorEditor glyph={editorGlyph} glyphs={glyphs} busy={busy} onSaveGlyph={handleGlyphChange} />
+          </div>
+
+          <section className="sc-card glyphs-outline">
+            <div className="sc-card-head">
+              <h2 className="sc-card-title">Outline preview</h2>
+              {loadedGlyph && <span className="badge badge-muted mono">{loadedGlyph.name}</span>}
+            </div>
+            <OutlinePreview glyph={loadedGlyph} />
+            {warnings.length > 0 && (
+              <ul className="warn-list" style={{ marginTop: 8 }}>
+                {warnings.map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'proofing' && (
+        <div className="app-panel" role="tabpanel" aria-label="Proofing and kerning workspace">
+          <section className="sc-card">
+            <div className="sc-card-head">
+              <h2 className="sc-card-title">Proofing &amp; kerning</h2>
+              <span className="ws-metric">
+                {glyphCount} glyph(s) · {kernRowCount} kern row(s)
+              </span>
+            </div>
+            <div className="proofing-toolbar">
+              <label className="field">
+                <span className="field-label">Font size</span>
+                <input
+                  type="number"
+                  min={8}
+                  max={240}
+                  value={proofingFontSize}
+                  onChange={(e) => setProofingFontSize(Math.max(8, Math.min(240, Number(e.target.value) || 8)))}
+                  className="sc-input sc-number"
+                />
+              </label>
+              <label className="field field-zoom">
+                <span className="field-label">Zoom</span>
+                <select
+                  value={proofingZoom}
+                  onChange={(e) => setProofingZoom(Number(e.target.value))}
+                  className="sc-select"
+                >
+                  {[0.5, 0.75, 1, 1.25, 1.5, 2].map((zoom) => (
+                    <option key={zoom} value={zoom}>
+                      {Math.round(zoom * 100)}%
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label">Line height</span>
+                <input
+                  type="number"
+                  min={0.8}
+                  max={3}
+                  step={0.05}
+                  value={proofingLineHeight}
+                  onChange={(e) => setProofingLineHeight(Math.max(0.8, Math.min(3, Number(e.target.value) || 1.4)))}
+                  className="sc-input sc-number"
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Tracking</span>
+                <input
+                  type="number"
+                  step={1}
+                  value={proofingTracking}
+                  onChange={(e) => setProofingTracking(Number.isFinite(Number(e.target.value)) ? Number(e.target.value) : 0)}
+                  className="sc-input sc-number"
+                />
+              </label>
+              <div className="field">
+                <span className="field-label">Mode</span>
+                <div className="seg seg-sm" role="group" aria-label="Proofing mode">
+                  <button
+                    type="button"
+                    className={`seg-btn ${proofingMode === 'paragraph' ? 'on' : ''}`}
+                    aria-pressed={proofingMode === 'paragraph'}
+                    onClick={() => setProofingMode('paragraph')}
+                  >
+                    Paragraph
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${proofingMode === 'waterfall' ? 'on' : ''}`}
+                    aria-pressed={proofingMode === 'waterfall'}
+                    onClick={() => setProofingMode('waterfall')}
+                  >
+                    Waterfall
+                  </button>
+                </div>
+              </div>
+              <div className="field">
+                <span className="field-label">Proofing surface</span>
+                <div className="seg seg-sm" role="group" aria-label="Proofing surface">
+                  <button
+                    type="button"
+                    className={`seg-btn ${proofingTheme === 'dark' ? 'on' : ''}`}
+                    aria-pressed={proofingTheme === 'dark'}
+                    onClick={() => setProofingTheme('dark')}
+                  >
+                    Dark
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${proofingTheme === 'light' ? 'on' : ''}`}
+                    aria-pressed={proofingTheme === 'light'}
+                    onClick={() => setProofingTheme('light')}
+                  >
+                    Light
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+          <div className="proofing-layout">
+            <ProofingCanvas
+              glyphs={glyphs}
+              kerning={kerningState.kerning}
+              groups={kerningState.groups}
+              variable={variableConfig}
+              text={proofingText}
+              unitsPerEm={metrics.unitsPerEm}
+              ascender={metrics.ascender ?? undefined}
+              descender={metrics.descender ?? undefined}
+              fontSize={proofingFontSize * proofingZoom}
+              lineHeight={proofingLineHeight}
+              tracking={proofingTracking}
+              theme={proofingTheme}
+              mode={proofingMode}
+              selectedPair={selectedPair}
+              selectedGlyph={selectedGlyphName}
+              onSelectPair={handleSelectPair}
+              onSelectGlyph={setSelectedGlyphName}
+              onSetPairKern={handleSetPairKern}
+              onSetMetric={handleSetMetric}
+              onBeginEdit={handleBeginEdit}
+              onEndEdit={handleEndEdit}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+            />
+            <section className="sc-card">
+              <KerningInspector
+                glyphs={glyphs}
+                kerning={kerningState.kerning}
+                groups={kerningState.groups}
+                proofingStrings={kerningState.proofingStrings}
+                text={proofingText}
+                selectedPair={selectedPair}
+                selectedGlyph={selectedGlyphName}
+                canUndo={kerningStore.canUndo()}
+                canRedo={kerningStore.canRedo()}
+                onSelectText={setProofingText}
+                onAddProofingString={handleAddProofingString}
+                onRemoveProofingString={handleRemoveProofingString}
+                onSelectPair={handleSelectPair}
+                onSelectGlyph={setSelectedGlyphName}
+                onSetPairKern={handleSetPairKern}
+                onRemovePairKern={handleRemovePairKern}
+                onSetGroupPairKern={handleSetGroupPairKern}
+                onSetMetric={handleSetMetric}
+                onAssignGlyphToGroup={handleAssignGlyphToGroup}
+                onSetMetricLock={handleSetMetricLock}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+              />
+            </section>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'masters' && (
+        <div className="app-panel" role="tabpanel" aria-label="Masters and variable axes workspace">
+          <MastersManager
+            axes={designAxes}
+            masters={masterSnapshots.map((master) => ({
+              name: master.name,
+              styleName: master.styleName,
+              location: master.location,
+              glyphs: master.glyphs,
+              groups: master.groups,
+            }))}
+            instances={designInstances}
+            activeMaster={activeMasterName}
+            compatibility={compatibilityReport}
+            busy={busy}
+            canUndo={fixerCanUndo}
+            canRedo={fixerCanRedo}
+            onAxesChange={handleAxesChange}
+            onInstancesChange={handleInstancesChange}
+            onSwitchMaster={handleSwitchMaster}
+            onCloneMaster={handleCloneMaster}
+            onRemoveMaster={handleRemoveMaster}
+            onUpdateMasterLocation={handleUpdateMasterLocation}
+            onAutoFix={handleAutoFix}
+            onDecomposeAll={handleDecomposeAll}
+            onPromoteLines={handlePromoteLines}
+            onHarmonizeGroups={handleHarmonizeGroups}
+            onHighlightInAi={handleHighlightInAi}
+            onUndo={handleFixerUndo}
+            onRedo={handleFixerRedo}
+            onSaveProject={() => {
+              void run(handleSaveProject);
+            }}
+            onLoadProject={() => {
+              void run(handleLoadProject);
+            }}
+            canHighlightInAi={Boolean(client && docInfo)}
+          />
+        </div>
+      )}
+
+      {activeTab === 'workspace' && (
+        <div className="app-panel" role="tabpanel" aria-label="Project workspace and export">
+          <section className="sc-card">
+            <div className="sc-card-head">
+              <h2 className="sc-card-title">UFO v3 workspace</h2>
+              <span className="badge badge-muted">{glyphCount} glyph(s)</span>
+            </div>
+            <div className="sc-stack sc-stack-md">
+              <label className="field">
+                <span className="field-label">Workspace folder (.scctlm)</span>
+                <input
+                  value={workspacePath}
+                  onChange={(e) => {
+                    setWorkspacePath(e.target.value);
+                    storeRef.current = null;
+                  }}
+                  spellCheck={false}
+                  className="sc-input workspace-path-input"
+                />
+              </label>
+              <div className="sc-row sc-row-between">
+                <div className="sc-row sc-row-tight">
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    disabled={busy || !getCepNode()}
+                    className="btn btn-primary"
+                  >
+                    Save .scctlm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLoad}
+                    disabled={busy || !getCepNode()}
+                    className="btn"
+                  >
+                    Load .scctlm
+                  </button>
+                </div>
+                <span className="ws-metric">{glyphCount} glyph(s) in workspace</span>
+              </div>
+            </div>
+          </section>
+
+          <section className="sc-card">
+            <div className="sc-card-head">
+              <h2 className="sc-card-title">Static OTF export</h2>
+              <span className="badge badge-muted">
+                {glyphCount} glyph(s) · {Object.keys(kerningState.groups).length} group(s)
+              </span>
+            </div>
+            <div className="sc-stack sc-stack-md">
+              <p className="export-note">
+                Compile the saved .scctlm workspace to a static CFF .otf with Vietnamese-safe vertical metrics,
+                GPOS kern/mark/mkmk and GSUB ccmp. Use Dev Test Build to bypass Windows font locks and Illustrator&apos;s
+                AdobeFnt*.lst cache.
+              </p>
+              <div className="export-cta-row">
+                <button
+                  type="button"
+                  onClick={() => setExportOpen(true)}
+                  disabled={busy}
+                  className="btn btn-primary btn-lg"
+                >
+                  Export Static .otf…
+                </button>
+                <span className="fs-xs muted">Family: {exportLabel}</span>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
 
       {exportOpen && (
         <ExportModal

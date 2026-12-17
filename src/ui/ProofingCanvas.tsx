@@ -93,10 +93,10 @@ type HitResult =
 const PADDING = 20;
 const WATERFALL_LEVELS = [1, 0.72, 0.52, 0.38];
 const SOURCE_COLOR: Record<KerningSource, string> = {
-  exact: '#f59e0b',
-  'glyph-group': '#38bdf8',
+  exact: '#FDB716',
+  'glyph-group': '#378EF0',
   'group-glyph': '#a78bfa',
-  'group-group': '#34d399',
+  'group-group': '#44BA76',
   none: '#71717a',
 };
 const SOURCE_LABEL: Record<KerningSource, string> = {
@@ -368,10 +368,10 @@ export function ProofingCanvas({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const dark = theme === 'dark';
-    const background = dark ? '#171717' : '#fafafa';
-    const textColor = dark ? '#f5f5f5' : '#171717';
-    const guideColor = dark ? '#3f3f46' : '#d4d4d8';
-    const mutedColor = dark ? '#a1a1aa' : '#52525b';
+    const background = dark ? '#232323' : '#fafafa';
+    const textColor = dark ? '#f2f2f2' : '#171717';
+    const guideColor = dark ? '#4a4a4a' : '#d4d4d8';
+    const mutedColor = dark ? '#b8b8b8' : '#52525b';
 
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, cssWidth, cssHeight);
@@ -438,8 +438,8 @@ export function ProofingCanvas({
           const leftX = originX + hit.lsbHandleX * scale;
           const rightX = originX + hit.rsbHandleX * scale;
           ctx.save();
-          ctx.strokeStyle = '#f97316';
-          ctx.fillStyle = '#f97316';
+          ctx.strokeStyle = '#fdb716';
+          ctx.fillStyle = '#fdb716';
           ctx.lineWidth = 1;
           ctx.globalAlpha = 0.8;
           ctx.setLineDash([3, 3]);
@@ -459,11 +459,11 @@ export function ProofingCanvas({
             ctx.arc(hx, handleY, 6, 0, Math.PI * 2);
             ctx.fill();
             ctx.fillStyle = '#0a0a0a';
-            ctx.font = '700 9px ui-sans-serif, system-ui, sans-serif';
+            ctx.font = '700 9px "Segoe UI", ui-sans-serif, system-ui, sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(label, hx, handleY + 0.5);
-            ctx.fillStyle = '#f97316';
+            ctx.fillStyle = '#fdb716';
           }
           ctx.restore();
         }
@@ -618,25 +618,24 @@ export function ProofingCanvas({
       ref={containerRef}
       tabIndex={0}
       onKeyDown={handleKeyDown}
-      className="relative w-full rounded-md border border-neutral-700 bg-neutral-900 outline-none focus:border-sky-600"
+      className="proofing-stage"
+      data-theme={theme}
       aria-label="Proofing canvas"
     >
       {variable && variable.masters.length > 1 && variable.axes.length > 0 && (
-        <div className="border-b border-neutral-700 p-2">
-          <VariablePreviewBar
-            axes={variable.axes}
-            location={previewLocation}
-            onLocationChange={setPreviewLocation}
-            instances={variable.instances}
-            animating={animating}
-            onToggleAnimate={() => setAnimating((prev) => !prev)}
-            activeMasterLabel={interpolator ? undefined : 'single'}
-          />
-        </div>
+        <VariablePreviewBar
+          axes={variable.axes}
+          location={previewLocation}
+          onLocationChange={setPreviewLocation}
+          instances={variable.instances}
+          animating={animating}
+          onToggleAnimate={() => setAnimating((prev) => !prev)}
+          activeMasterLabel={interpolator ? undefined : 'single'}
+        />
       )}
       <canvas
         ref={canvasRef}
-        className="block w-full select-none"
+        className="proofing-canvas"
         style={{ width: '100%', cursor, touchAction: 'none' }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -646,7 +645,7 @@ export function ProofingCanvas({
           if (!dragRef.current) setCursor('default');
         }}
       />
-      <div className="pointer-events-none absolute bottom-1 right-2 text-[10px] text-neutral-500">
+      <div className="proofing-hint">
         Click glyphs or gaps · Alt+←/→ ±10 · Shift+Alt+←/→ ±1 · Ctrl+Z/Y
       </div>
     </div>

@@ -63,8 +63,7 @@ interface PreviewMetrics {
 const DEV_BUILD_KEY = 'scctlm.font.devBuildSequence';
 const VERSION_RE = /^(\d+)(?:\.(\d+))?$/;
 
-const inputClass =
-  'w-full rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs text-neutral-100 outline-none focus:border-sky-600';
+const inputClass = 'sc-input';
 
 function parseVersion(text: string): { major: number; minor: number } | null {
   const match = VERSION_RE.exec(text.trim());
@@ -736,22 +735,23 @@ export function ExportModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-3"
+      className="modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="Export static OTF"
     >
-      <div className="w-full max-w-2xl space-y-4 rounded-lg border border-neutral-700 bg-neutral-900 p-4 text-sm shadow-2xl">
-        <header className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-200">
+      <div className="modal-dialog">
+        <header className="modal-head">
+          <div className="modal-head-main">
+            <h2 className="modal-title">
               {mode === 'static'
                 ? 'Export Static .otf'
                 : mode === 'family'
                   ? 'Export Static .otf Family'
                   : 'Export Variable Font'}
+              <span className="badge badge-muted">Font compiler</span>
             </h2>
-            <p className="text-[11px] text-neutral-400">
+            <p className="modal-subtitle">
               {mode === 'static'
                 ? 'Compiles the UFO v3 workspace with a local fontTools + ufo2ft sidecar (CFF cubic Bézier, GPOS kern/mark/mkmk, GSUB ccmp, Vietnamese-safe vertical metrics).'
                 : mode === 'family'
@@ -763,131 +763,133 @@ export function ExportModal({
             type="button"
             onClick={onClose}
             disabled={running}
-            className="rounded-md bg-neutral-700 px-2.5 py-1 text-xs font-medium hover:bg-neutral-600 disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn btn-sm"
+            aria-label="Close export dialog"
           >
             Close
           </button>
         </header>
 
-        <div className="flex flex-wrap gap-1 rounded-md border border-neutral-700 bg-neutral-950/60 p-1" role="tablist">
+        <div className="export-tabs" role="tablist" aria-label="Export format">
           {(
             [
-              ['static', 'Static .otf (Single Master)'],
-              ['family', 'Static .otf Family (all instances)'],
-              ['variable', 'Variable Font (.ttf gvar + .otf CFF2)'],
-            ] as Array<[ExportMode, string]>
-          ).map(([value, label]) => (
+              ['static', 'Static OTF', 'Single master'],
+              ['family', 'Static Family', 'All instances'],
+              ['variable', 'Variable Font', '.ttf gvar + .otf CFF2'],
+            ] as Array<[ExportMode, string, string]>
+          ).map(([value, label, sublabel]) => (
             <button
               key={value}
               type="button"
               role="tab"
               aria-selected={mode === value}
+              title={sublabel}
               onClick={() => {
                 setMode(value);
                 setStatus({ kind: 'idle', message: '' });
                 setLastOutputPaths([]);
               }}
               disabled={running}
-              className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium disabled:opacity-40 ${
-                mode === value
-                  ? 'bg-sky-700 text-white'
-                  : 'bg-transparent text-neutral-400 hover:bg-neutral-800'
-              }`}
+              className={`export-tab ${mode === value ? 'on' : ''}`}
             >
-              {label}
+              <span className="export-tab-main">{label}</span>
+              <span className="export-tab-sub">{sublabel}</span>
             </button>
           ))}
         </div>
         {mode !== 'static' && (
-          <p className="text-[11px] text-neutral-400">
+          <p className="export-note">
             {axes.length} axis(es) · {instances.length} named instance(s)
             {instances.length > 0 ? `: ${instances.map((instance) => instance.styleName || instance.name).join(', ')}` : ''}
           </p>
         )}
 
         {!runner && (
-          <p className="rounded-md border border-amber-700/60 bg-amber-950/40 p-2 text-[11px] text-amber-300">
+          <p className="export-status is-error" style={{ color: 'var(--warn)' }}>
             The compiler sidecar requires the CEP Node runtime. Open this panel inside Adobe Illustrator
             (and build the sidecar with compiler/build-exe.ps1 on Windows or compiler/build-mac.sh on macOS).
           </p>
         )}
 
-        <section className="space-y-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Font metadata</h3>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1 text-[11px] text-neutral-400">
-              Family Name
+        <section className="export-section">
+          <div className="export-section-head">
+            <h3 className="sc-section-label">Font metadata</h3>
+            <span className="badge badge-muted">Naming + metrics</span>
+          </div>
+          <div className="sc-grid-2">
+            <label className="field">
+              <span className="field-label">Family Name</span>
               <input
                 value={metadata.familyName}
                 onChange={(e) => updateMetadata({ familyName: e.target.value })}
                 className={inputClass}
               />
             </label>
-            <label className="space-y-1 text-[11px] text-neutral-400">
-              Style Name
+            <label className="field">
+              <span className="field-label">Style Name</span>
               <input
                 value={metadata.styleName}
                 onChange={(e) => updateMetadata({ styleName: e.target.value })}
                 className={inputClass}
               />
             </label>
-            <label className="space-y-1 text-[11px] text-neutral-400">
-              Version
+            <label className="field">
+              <span className="field-label">Version</span>
               <input
                 value={metadata.version}
                 onChange={(e) => updateMetadata({ version: e.target.value })}
                 placeholder="1.000"
-                className={inputClass}
+                className={`${inputClass} tabular`}
               />
             </label>
-            <label className="space-y-1 text-[11px] text-neutral-400">
-              Designer
+            <label className="field">
+              <span className="field-label">Designer</span>
               <input
                 value={metadata.designer}
                 onChange={(e) => updateMetadata({ designer: e.target.value })}
                 className={inputClass}
               />
             </label>
-            <label className="col-span-2 space-y-1 text-[11px] text-neutral-400">
-              Copyright
+            <label className="field" style={{ gridColumn: '1 / -1' }}>
+              <span className="field-label">Copyright</span>
               <input
                 value={metadata.copyright}
                 onChange={(e) => updateMetadata({ copyright: e.target.value })}
                 className={inputClass}
               />
             </label>
-            <label className="space-y-1 text-[11px] text-neutral-400">
-              UPM
+            <label className="field">
+              <span className="field-label">UPM</span>
               <input
                 type="number"
                 value={metadata.unitsPerEm}
                 onChange={(e) => updateMetadata({ unitsPerEm: Number(e.target.value) })}
-                className={inputClass}
+                className={`${inputClass} sc-number tabular`}
               />
             </label>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="space-y-1 text-[11px] text-neutral-400">
-                Ascender
+            <div className="sc-grid-2">
+              <label className="field">
+                <span className="field-label">Ascender</span>
                 <input
                   type="number"
                   value={metadata.ascender}
                   onChange={(e) => updateMetadata({ ascender: Number(e.target.value) })}
-                  className={inputClass}
+                  className={`${inputClass} sc-number tabular`}
                 />
               </label>
-              <label className="space-y-1 text-[11px] text-neutral-400">
-                Descender
+              <label className="field">
+                <span className="field-label">Descender</span>
                 <input
                   type="number"
                   value={metadata.descender}
                   onChange={(e) => updateMetadata({ descender: Number(e.target.value) })}
-                  className={inputClass}
+                  className={`${inputClass} sc-number tabular`}
                 />
               </label>
             </div>
           </div>
           {metadataErrors.length > 0 && (
-            <ul className="list-disc space-y-1 rounded-md border border-red-800/60 bg-red-950/30 p-2 pl-5 text-[11px] text-red-300">
+            <ul className="preflight-list is-error">
               {metadataErrors.map((error, index) => (
                 <li key={index}>{error}</li>
               ))}
@@ -895,99 +897,107 @@ export function ExportModal({
           )}
         </section>
 
-        <section className="space-y-1 rounded-md border border-neutral-700 bg-neutral-950/60 p-3 text-[11px] text-neutral-300">
-          <div className="flex items-baseline justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-              Vertical metrics preview
-            </h3>
-            <span className="text-neutral-500">USE_TYPO_METRICS bit set</span>
+        <section className="export-section">
+          <div className="export-section-head">
+            <h3 className="sc-section-label">Vertical metrics preview</h3>
+            <span className="badge badge-green">USE_TYPO_METRICS bit set</span>
           </div>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono sm:grid-cols-4">
+          <div className="export-metrics">
             <span>yMax: {previewMetrics.yMax.toFixed(1)}</span>
             <span>yMin: {previewMetrics.yMin.toFixed(1)}</span>
             <span>usWinAscent: {previewMetrics.usWinAscent}</span>
             <span>usWinDescent: {previewMetrics.usWinDescent}</span>
           </div>
-          <p className="text-neutral-500">
+          <p className="export-note">
             Computed from the actual glyph bounding box (including component-based stacked accents)
             plus {previewMetrics.padding} units padding; sTypoAscender/Descender and hhea stay aligned.
           </p>
         </section>
 
-        <section className="space-y-2 rounded-md border border-neutral-700 bg-neutral-950/60 p-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-            Windows export mode
-          </h3>
-          <label className="flex items-center gap-2 text-xs text-neutral-200">
+        <section className="export-section">
+          <div className="export-section-head">
+            <h3 className="sc-section-label">Windows export mode</h3>
+          </div>
+          <label className={`dev-build-card ${devBuild ? 'is-on' : ''}`}>
             <input
               type="checkbox"
+              className="switch"
               checked={devBuild}
               onChange={(e) => handleToggleDevBuild(e.target.checked)}
             />
-            Dev Test Build (auto-incrementing family name)
+            <span className="dev-build-text">
+              <span className="dev-build-title">Dev Test Build (auto-incrementing family name)</span>
+              <span className="dev-build-sub">
+                Bypass Windows font locks and Illustrator&apos;s AdobeFnt*.lst cache for side-by-side kerning tests.
+              </span>
+            </span>
           </label>
           {devBuild && (
-            <div className="space-y-1 pl-5">
-              <div className="flex flex-wrap items-end gap-2 text-[11px] text-neutral-400">
-                <label className="space-y-1">
-                  Family suffix
+            <div className="dev-build-body">
+              <div className="sc-row" style={{ alignItems: 'flex-end' }}>
+                <label className="field">
+                  <span className="field-label">Family suffix</span>
                   <input
                     value={devSuffix}
                     onChange={(e) => {
                       setDevSuffix(e.target.value);
                       setOutPathTouched(false);
                     }}
-                    className="w-32 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-sky-600"
+                    className="sc-input"
+                    style={{ width: 128 }}
                   />
                 </label>
                 <button
                   type="button"
                   onClick={handleAdvanceDevSuffix}
-                  className="rounded-md bg-neutral-700 px-2.5 py-1.5 text-xs font-medium hover:bg-neutral-600"
+                  className="btn btn-sm"
                 >
                   Next suffix
                 </button>
-                <span className="pb-1 text-neutral-300">Exports as: {effectiveFamilyName}</span>
+                <span className="fs-sm" style={{ paddingBottom: 3 }}>
+                  Exports as: <b>{effectiveFamilyName}</b>
+                </span>
               </div>
-              <p className="text-[11px] text-neutral-500">
+              <p className="export-note">
                 Versioned family names bypass Windows font locks and Illustrator&apos;s AdobeFnt*.lst cache
                 so kerning iterations stay side-by-side.
               </p>
             </div>
           )}
-          <label className="flex items-center gap-2 text-xs text-neutral-200">
+          <label className="check-row">
             <input
               type="checkbox"
+              className="sc-check"
               checked={useDocumentFonts}
               onChange={(e) => handleToggleDocumentFonts(e.target.checked)}
             />
             Export into a Document Fonts folder
           </label>
           {useDocumentFonts && (
-            <p className="pl-5 text-[11px] text-neutral-500">
+            <p className="export-note" style={{ paddingLeft: 21 }}>
               Writes into Document Fonts beside the project. Copy or point it next to your .ai document
               to test live in Illustrator without a Windows font lock.
             </p>
           )}
         </section>
 
-        <section className="space-y-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-            Project &amp; output
-          </h3>
+        <section className="export-section">
+          <div className="export-section-head">
+            <h3 className="sc-section-label">Project &amp; output</h3>
+          </div>
           {mode === 'static' ? (
             <>
-              <label className="block space-y-1 text-[11px] text-neutral-400">
-                UFO v3 project folder (.scctlm)
+              <label className="field">
+                <span className="field-label">UFO v3 project folder (.scctlm)</span>
                 <input
                   value={ufoPath}
                   onChange={(e) => setUfoPath(e.target.value)}
                   spellCheck={false}
-                  className={`${inputClass} font-mono text-[11px]`}
+                  className={`${inputClass} sc-mono`}
                 />
               </label>
-              <label className="block space-y-1 text-[11px] text-neutral-400">
-                Output .otf path
+              <label className="field">
+                <span className="field-label">Output .otf path</span>
                 <input
                   value={outPath}
                   onChange={(e) => {
@@ -995,40 +1005,40 @@ export function ExportModal({
                     setOutPathTouched(true);
                   }}
                   spellCheck={false}
-                  className={`${inputClass} font-mono text-[11px]`}
+                  className={`${inputClass} sc-mono`}
                 />
               </label>
             </>
           ) : (
             <>
-              <label className="block space-y-1 text-[11px] text-neutral-400">
-                DesignSpace v5 manifest (.designspace)
+              <label className="field">
+                <span className="field-label">DesignSpace v5 manifest (.designspace)</span>
                 <input
                   value={designSpacePathValue}
                   onChange={(e) => setDesignSpacePathValue(e.target.value)}
                   spellCheck={false}
-                  className={`${inputClass} font-mono text-[11px]`}
+                  className={`${inputClass} sc-mono`}
                 />
               </label>
               {onSaveProject && (
-                <p className="text-[11px] text-neutral-500">
+                <p className="export-note">
                   The current masters, groups and designspace are saved before compiling.
                 </p>
               )}
               {mode === 'family' ? (
-                <label className="block space-y-1 text-[11px] text-neutral-400">
-                  Output folder for family .otf instances
+                <label className="field">
+                  <span className="field-label">Output folder for family .otf instances</span>
                   <input
                     value={familyOutDir}
                     onChange={(e) => setFamilyOutDir(e.target.value)}
                     spellCheck={false}
-                    className={`${inputClass} font-mono text-[11px]`}
+                    className={`${inputClass} sc-mono`}
                   />
                 </label>
               ) : (
                 <>
-                  <label className="block space-y-1 text-[11px] text-neutral-400">
-                    Variable .ttf path (gvar, default)
+                  <label className="field">
+                    <span className="field-label">Variable .ttf path (gvar, default)</span>
                     <input
                       value={variableOutPath}
                       onChange={(e) => {
@@ -1036,20 +1046,21 @@ export function ExportModal({
                         setVariableOutTouched(true);
                       }}
                       spellCheck={false}
-                      className={`${inputClass} font-mono text-[11px]`}
+                      className={`${inputClass} sc-mono`}
                     />
                   </label>
-                  <label className="flex items-center gap-2 text-xs text-neutral-200">
+                  <label className="check-row">
                     <input
                       type="checkbox"
+                      className="sc-check"
                       checked={exportCff2}
                       onChange={(e) => setExportCff2(e.target.checked)}
                     />
                     Also export Variable .otf (CFF2)
                   </label>
                   {exportCff2 && (
-                    <label className="block space-y-1 text-[11px] text-neutral-400">
-                      Optional Variable CFF2 .otf path
+                    <label className="field">
+                      <span className="field-label">Optional Variable CFF2 .otf path</span>
                       <input
                         value={cff2OutPath}
                         onChange={(e) => {
@@ -1057,7 +1068,7 @@ export function ExportModal({
                           setVariableOutTouched(true);
                         }}
                         spellCheck={false}
-                        className={`${inputClass} font-mono text-[11px]`}
+                        className={`${inputClass} sc-mono`}
                       />
                     </label>
                   )}
@@ -1067,63 +1078,77 @@ export function ExportModal({
           )}
         </section>
 
-        <section className="space-y-1 rounded-md border border-neutral-700 bg-neutral-950/60 p-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-              Pre-flight
-            </h3>
+        <section className="export-section">
+          <div className="export-section-head">
+            <h3 className="sc-section-label">Pre-flight checklist</h3>
             <button
               type="button"
               onClick={() => setPreflightNonce((n) => n + 1)}
               disabled={preflight.status === 'running' || !ufoPath.trim()}
-              className="rounded-md bg-neutral-700 px-2 py-1 text-[11px] font-medium hover:bg-neutral-600 disabled:cursor-not-allowed disabled:opacity-40"
+              className="btn btn-sm"
             >
               Re-run pre-flight
             </button>
           </div>
           {mode !== 'static' ? (
-            <p className="text-[11px] text-neutral-400">
-              Each master UFO is pre-flighted inside compile-{mode === 'family' ? 'family' : 'variable'} before
-              any output is written. DesignSpace paths are validated against the project root.
-            </p>
+            <>
+              <div className="preflight-status is-wait">
+                <span className="dot component" />
+                Each master UFO is pre-flighted inside compile-{mode === 'family' ? 'family' : 'variable'} before
+                any output is written. DesignSpace paths are validated against the project root.
+              </div>
+            </>
           ) : (
             <>
               {preflight.status === 'running' && (
-                <p className="text-[11px] text-neutral-400">Running pre-flight validation…</p>
+                <div className="preflight-status is-wait">
+                  <span className="dot component" />
+                  Running pre-flight validation…
+                </div>
               )}
               {preflight.status === 'unavailable' && (
-                <p className="text-[11px] text-amber-300">
+                <div className="preflight-status is-warn">
+                  <span className="dot overridden" />
                   Sidecar pre-flight unavailable without the CEP Node runtime; local warnings:
-                </p>
+                </div>
+              )}
+              {preflight.status === 'idle' && (
+                <div className="preflight-status">
+                  <span className="dot empty" />
+                  Pre-flight runs automatically before export.
+                </div>
               )}
               {preflight.errors.length > 0 && (
-                <ul className="list-disc space-y-1 rounded-md border border-red-800/60 bg-red-950/30 p-2 pl-5 text-[11px] text-red-300">
+                <ul className="preflight-list is-error">
                   {preflight.errors.map((error, index) => (
                     <li key={index}>{error}</li>
                   ))}
                 </ul>
               )}
               {preflight.warnings.length > 0 && (
-                <ul className="list-disc space-y-1 rounded-md border border-amber-700/50 bg-amber-950/30 p-2 pl-5 text-[11px] text-amber-300">
+                <ul className="preflight-list is-warn">
                   {preflight.warnings.map((warning, index) => (
                     <li key={index}>{warning}</li>
                   ))}
                 </ul>
               )}
               {preflight.status === 'done' && preflight.errors.length === 0 && preflight.warnings.length === 0 && (
-                <p className="text-[11px] text-emerald-400">Pre-flight checks passed.</p>
+                <div className="preflight-status is-pass">
+                  <span className="dot direct" />
+                  Pre-flight checks passed.
+                </div>
               )}
             </>
           )}
         </section>
 
-        <section className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
+        <section className="export-section">
+          <div className="export-actions">
             <button
               type="button"
               onClick={handleExport}
               disabled={!canExport}
-              className="rounded-md bg-emerald-700 px-3 py-2 text-xs font-medium hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
+              className="btn btn-primary btn-lg"
             >
               {running
                 ? 'Compiling…'
@@ -1137,7 +1162,7 @@ export function ExportModal({
               type="button"
               onClick={handleOpenOutputFolder}
               disabled={!successOutput || !osActions || actionStatus.kind === 'running'}
-              className="rounded-md bg-neutral-700 px-3 py-2 text-xs font-medium hover:bg-neutral-600 disabled:cursor-not-allowed disabled:opacity-40"
+              className="btn btn-sm"
             >
               Open Output Folder
             </button>
@@ -1145,21 +1170,21 @@ export function ExportModal({
               type="button"
               onClick={handlePreviewFont}
               disabled={!successOutput || !osActions || actionStatus.kind === 'running'}
-              className="rounded-md bg-sky-700 px-3 py-2 text-xs font-medium hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-40"
+              className="btn btn-blue btn-sm"
             >
               Preview in Font Viewer
             </button>
           </div>
           {status.kind !== 'idle' && status.message && (
             <p
-              className={`rounded-md border p-2 text-[11px] ${
+              className={`export-status ${
                 status.kind === 'error'
-                  ? 'border-red-800/60 bg-red-950/30 text-red-300'
+                  ? 'is-error'
                   : status.kind === 'success'
-                    ? 'border-emerald-700/60 bg-emerald-950/30 text-emerald-300'
+                    ? 'is-success'
                     : status.kind === 'running'
-                      ? 'border-sky-700/60 bg-sky-950/30 text-sky-300'
-                      : 'border-neutral-700 bg-neutral-950/60 text-neutral-300'
+                      ? 'is-running'
+                      : ''
               }`}
             >
               {status.message}
@@ -1167,37 +1192,35 @@ export function ExportModal({
           )}
           {actionStatus.kind !== 'idle' && actionStatus.message && (
             <p
-              className={`text-[11px] ${
-                actionStatus.kind === 'error' ? 'text-red-400' : 'text-neutral-400'
-              }`}
+              className={`export-note ${actionStatus.kind === 'error' ? 'text-err' : ''}`}
             >
               {actionStatus.message}
             </p>
           )}
           {outputLocked && (
-            <div className="space-y-2 rounded-md border border-amber-700/60 bg-amber-950/30 p-2 text-[11px] text-amber-200">
-              <p className="font-medium">
+            <div className="export-lock-card">
+              <p style={{ fontWeight: 600 }}>
                 The output file is locked (EBUSY/EACCES). Illustrator or Font Viewer is probably holding it.
               </p>
               {activeFailure?.suggestions && activeFailure.suggestions.length > 0 && (
-                <ul className="list-disc space-y-1 pl-5">
+                <ul className="preflight-list is-warn" style={{ margin: 0 }}>
                   {activeFailure.suggestions.map((suggestion, index) => (
                     <li key={index}>{suggestion}</li>
                   ))}
                 </ul>
               )}
-              <div className="flex flex-wrap gap-2">
+              <div className="sc-row sc-row-tight">
                 <button
                   type="button"
                   onClick={handleDevRecovery}
-                  className="rounded-md bg-amber-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-amber-600"
+                  className="btn btn-amber btn-sm"
                 >
                   Export as Dev Test Build
                 </button>
                 <button
                   type="button"
                   onClick={handleIncrementFileName}
-                  className="rounded-md bg-neutral-700 px-2.5 py-1.5 text-xs font-medium hover:bg-neutral-600"
+                  className="btn btn-sm"
                 >
                   Use New File Name
                 </button>

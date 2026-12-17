@@ -41,23 +41,22 @@ export function VariablePreviewBar({
   const activeInstance = instances.find((instance) => instance.name === matchedInstance);
 
   return (
-    <div className="space-y-2 rounded-md border border-neutral-700 bg-neutral-900/90 p-2 text-[11px] text-neutral-300">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-sky-400">
-            Variable preview
-          </span>
+    <div className="var-bar">
+      <div className="var-bar-head">
+        <div className="sc-row sc-row-tight">
+          <span className="var-bar-title">Variable preview</span>
           {activeMasterLabel && (
-            <span className="rounded bg-neutral-800 px-1.5 py-0.5 font-mono text-[10px] text-neutral-400">
+            <span className="badge badge-muted mono">
               master: {activeMasterLabel}
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="sc-row sc-row-tight">
           {instances.length > 0 && (
-            <label className="flex items-center gap-1 text-[10px] text-neutral-400">
+            <label className="var-instance">
               Instance
               <select
+                className="sc-select"
                 value={matchedInstance}
                 disabled={disabled}
                 onChange={(e) => {
@@ -66,7 +65,6 @@ export function VariablePreviewBar({
                   onLocationChange({ ...location, ...instance.location });
                   onSelectInstance?.(instance);
                 }}
-                className="rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-[11px] text-neutral-100"
               >
                 <option value="">Custom</option>
                 {instances.map((instance) => (
@@ -81,20 +79,18 @@ export function VariablePreviewBar({
             type="button"
             onClick={onToggleAnimate}
             disabled={disabled}
-            className={`rounded-md px-2.5 py-1 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-40 ${
-              animating ? 'bg-amber-700 text-white hover:bg-amber-600' : 'bg-sky-700 hover:bg-sky-600'
-            }`}
+            className={`btn btn-sm ${animating ? 'btn-amber' : 'btn-blue'}`}
           >
             {animating ? '■ Stop bounce' : '▶ Play / bounce'}
           </button>
         </div>
       </div>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="var-axis-list">
         {axes.map((axis) => {
           const value = location[axis.tag] ?? axis.default;
           return (
-            <label key={axis.tag} className="flex items-center gap-2">
-              <span className="w-20 shrink-0 font-mono text-[10px] text-neutral-400">
+            <label key={axis.tag} className="var-axis-row">
+              <span className="var-axis-name" title={`${axis.tag} · ${axis.name}`}>
                 {axis.tag} · {axis.name}
               </span>
               <input
@@ -108,7 +104,7 @@ export function VariablePreviewBar({
                   onLocationChange({ ...location, [axis.tag]: Number(e.target.value) });
                   if (activeInstance) onSelectInstance?.(activeInstance);
                 }}
-                className="h-1 flex-1 accent-sky-500"
+                className="sc-range"
                 aria-label={`${axis.name} axis`}
               />
               <input
@@ -124,7 +120,7 @@ export function VariablePreviewBar({
                   const clamped = Math.max(axis.min, Math.min(axis.max, raw));
                   onLocationChange({ ...location, [axis.tag]: clamped });
                 }}
-                className="w-16 rounded-md border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-right font-mono text-[11px] text-neutral-100 outline-none focus:border-sky-600"
+                className="sc-input sc-number"
               />
             </label>
           );
