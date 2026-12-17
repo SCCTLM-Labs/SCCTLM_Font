@@ -318,7 +318,10 @@
     return { data: { guides: readGuides(doc, warnings), created: created }, warnings: warnings };
   }
 
-  function actionImportSelection(doc) {
+  // Multi-item extraction: every selected PathItem / CompoundPathItem / GroupItem becomes one
+  // glyph unit. The full payload is serialized into the temp .res.json file, so 134-glyph
+  // batches never pass through CEP's evalScript string return value.
+  function actionImportSelection(doc, payload) {
     var warnings = [];
     var units = [];
     var selection;
@@ -332,11 +335,27 @@
       pushWarning(warnings, "Nothing is selected. Select a glyph outline or group first.");
     }
 
+    var maxUnits = 5000;
+    if (payload && typeof payload === "object" && typeof payload.maxUnits === "number" && isFinite(payload.maxUnits)) {
+      maxUnits = Math.max(1, Math.min(10000, Math.floor(payload.maxUnits)));
+    }
+    var truncated = false;
+
+    function addUnit(unit) {
+      if (units.length >= maxUnits) {
+        if (!truncated) pushWarning(warnings, "Selection exceeds " + maxUnits + " glyph units; remaining units skipped.");
+        truncated = true;
+        return false;
+      }
+      units.push(unit);
+      return true;
+    }
+
     var state = { pointCount: 0, truncated: false };
 
     withDocumentCoordinates(function () {
       for (var i = 0; i < selectionCount; i++) {
-        if (state.truncated) break;
+        if (state.truncated || truncated) break;
         var it = selection[i];
         var type = it.typename;
         if (it.hidden === true || it.locked === true) continue;
@@ -346,18 +365,18 @@
           var unit = { kind: "path", name: String(it.name || ""), contours: [], warnings: [] };
           var contour = readPathContour(it, unit.warnings, state);
           if (contour) unit.contours.push(contour);
-          if (unit.contours.length > 0) units.push(unit);
+          if (unit.contours.length > 0) addUnit(unit);
           else for (var w0 = 0; w0 < unit.warnings.length; w0++) pushWarning(warnings, unit.warnings[w0]);
         } else if (type === "CompoundPathItem") {
           if (it.clipping === true) continue;
           var compound = { kind: "compound", name: String(it.name || ""), contours: [], warnings: [] };
           collectCompound(it, compound, compound.warnings, state, 0);
-          if (compound.contours.length > 0) units.push(compound);
+          if (compound.contours.length > 0) addUnit(compound);
           else for (var w1 = 0; w1 < compound.warnings.length; w1++) pushWarning(warnings, compound.warnings[w1]);
         } else if (type === "GroupItem") {
           var group = { kind: "group", name: String(it.name || ""), contours: [], warnings: [] };
           collectGroupChildren(it.pageItems, group, group.warnings, state, 0);
-          if (group.contours.length > 0) units.push(group);
+          if (group.contours.length > 0) addUnit(group);
           else for (var w2 = 0; w2 < group.warnings.length; w2++) pushWarning(warnings, group.warnings[w2]);
         } else if (type === "TextFrame") {
           pushWarning(warnings, 'TextFrame "' + String(it.name || "") + '" is not outlined; use Type > Create Outlines before importing.');
@@ -374,7 +393,7 @@
     });
 
     return {
-      data: { units: units, guides: guides, warnings: warnings, selectionCount: selectionCount },
+      data: { units: units, guides: guides, warnings: warnings, selectionCount: selectionCount, truncated: truncated },
       warnings: warnings
     };
   }
@@ -413,7 +432,7 @@
       return okResponse(action, guidesResult.data, docInfo, guidesResult.warnings);
     }
     if (action === "importSelection") {
-      var importResult = actionImportSelection(doc);
+      var importResult = actionImportSelection(doc, req.payload);
       return okResponse(action, importResult.data, docInfo, importResult.warnings);
     }
     return errorResponse(action, "UNKNOWN_ACTION", 'Unknown bridge action "' + action + '".', docInfo);

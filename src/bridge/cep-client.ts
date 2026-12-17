@@ -6,7 +6,7 @@
 //   document is reported as DOCUMENT_CHANGED instead of mutating the wrong file.
 // - Engine load is done once via $.evalFile of the fixed host/*.jsx files.
 
-import type { AiGlyphUnit, BridgeResponse, DocumentInfo, GuideLine } from '../core/types';
+import type { AiGlyphUnit, BridgeResponse, DocumentInfo, FontContour, GuideLine } from '../core/types';
 import { getCepNode } from './node-fs';
 
 export const IPC_DIR_NAME = 'scctlm-font-ipc';
@@ -21,7 +21,7 @@ export interface BridgeTransport {
   writeFile(absPath: string, data: string): Promise<void>;
   removeFile(absPath: string): Promise<void>;
   randomId(): string;
-  hostScripts(): { json2: string; bridge: string };
+  hostScripts(): { json2: string; bridge: string; bridgeDraw?: string };
 }
 
 export class BridgeError extends Error {
@@ -106,6 +106,7 @@ export function createCepTransport(): BridgeTransport {
     hostScripts: () => ({
       json2: `${base}/host/json2.jsx`,
       bridge: `${base}/host/bridge.jsx`,
+      bridgeDraw: `${base}/host/bridge-draw.jsx`,
     }),
   };
 }
@@ -120,7 +121,33 @@ export interface SelectionResult {
   guides: GuideLine[];
   warnings: string[];
   selectionCount: number;
+  truncated?: boolean;
   document: DocumentInfo | null;
+}
+
+export interface DrawGlyphPayload {
+  glyph: {
+    name: string;
+    advanceWidth: number;
+    contours: FontContour[];
+    unicodes?: number[];
+  };
+  unitsPerEm: number;
+  aiEmSize: number;
+  ascender?: number;
+  descender?: number;
+  xHeight?: number;
+  capHeight?: number;
+}
+
+export interface DrawGlyphResult {
+  glyphName: string;
+  artboardName: string;
+  artboardIndex: number;
+  contourCount: number;
+  pointCount: number;
+  document: DocumentInfo | null;
+  warnings: string[];
 }
 
 export interface GuidesResult {
@@ -197,13 +224,15 @@ export class CepClient {
 
   private ensureEngine(): Promise<void> {
     if (!this.enginePromise) {
-      const { json2, bridge } = this.transport.hostScripts();
-      const code =
+      const { json2, bridge, bridgeDraw } = this.transport.hostScripts();
+      let code =
         'try{$.evalFile(File(' +
         jsLiteral(json2) +
         '));$.evalFile(File(' +
         jsLiteral(bridge) +
-        '));"ok";}catch(e){"LOAD_ERR:"+(e&&e.message?e.message:String(e));}';
+        '));';
+      if (bridgeDraw) code += '$.evalFile(File(' + jsLiteral(bridgeDraw) + '));';
+      code += '"ok";}catch(e){"LOAD_ERR:"+(e&&e.message?e.message:String(e));}';
       this.enginePromise = this.transport.evalScript(code).then((result) => {
         if (result !== 'ok') {
           this.enginePromise = null;
@@ -231,7 +260,12 @@ export class CepClient {
     }
   }
 
-  private async invoke<T>(action: string, payload: unknown, allowDocumentChange = false): Promise<BridgeResponse<T>> {
+  private async invoke<T>(
+    action: string,
+    payload: unknown,
+    allowDocumentChange = false,
+    entry: 'bridge' | 'draw' = 'bridge',
+  ): Promise<BridgeResponse<T>> {
     return this.runSingleFlight(async () => {
       await this.ensureEngine();
       const id = this.transport.randomId();
@@ -253,7 +287,8 @@ export class CepClient {
       };
       await this.transport.writeFile(reqPath, JSON.stringify(request));
       try {
-        const evalResult = await this.evalWithTimeout(`SCCTLMFontBridge(${jsLiteral(reqPath)})`);
+        const entryFn = entry === 'draw' ? 'SCCTLMFontDrawBridge' : 'SCCTLMFontBridge';
+        const evalResult = await this.evalWithTimeout(`${entryFn}(${jsLiteral(reqPath)})`);
         let response: BridgeResponse<T>;
         try {
           const raw = JSON.parse(await this.transport.readFile(resPath)) as unknown;
@@ -308,8 +343,21 @@ export class CepClient {
   }
 
   /** Extracts the Illustrator selection as raw glyph units plus SCCTLM_Guides guides. */
-  async importSelection(): Promise<SelectionResult> {
-    const res = await this.invoke<SelectionResult>('importSelection', {});
+  async importSelection(options: { maxUnits?: number } = {}): Promise<SelectionResult> {
+    const res = await this.invoke<SelectionResult>('importSelection', { ...options });
     return res.data ?? { units: [], guides: [], warnings: [], selectionCount: 0, document: null };
+  }
+
+  /** Draws a glyph's resolved cubic outlines onto the dedicated SCCTLM_Editing artboard. */
+  async drawGlyph(payload: DrawGlyphPayload): Promise<DrawGlyphResult> {
+    const res = await this.invoke<Omit<DrawGlyphResult, 'document' | 'warnings'>>('drawGlyph', payload, false, 'draw');
+    const data = res.data ?? {
+      glyphName: payload.glyph.name,
+      artboardName: 'SCCTLM_Editing',
+      artboardIndex: -1,
+      contourCount: 0,
+      pointCount: 0,
+    };
+    return { ...data, document: res.document ?? null, warnings: res.warnings ?? [] };
   }
 }
