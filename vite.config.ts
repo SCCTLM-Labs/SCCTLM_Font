@@ -22,7 +22,7 @@ function cepClassicScript(): Plugin {
   };
 }
 
-// Copies the static CEP payload (manifest, ExtendScript bridge, icons) into dist/.
+// Copies the static CEP payload (manifest, ExtendScript bridge, icons, packaged compiler sidecar) into dist/.
 function copyCepAssets(): Plugin {
   return {
     name: 'copy-cep-assets',
@@ -30,7 +30,7 @@ function copyCepAssets(): Plugin {
     closeBundle() {
       const root = resolve(__dirname);
       const dist = resolve(root, 'dist');
-      for (const dir of ['CSXS', 'host', 'icons']) {
+      for (const dir of ['CSXS', 'host', 'icons', 'bin']) {
         const from = resolve(root, dir);
         if (!existsSync(from)) continue;
         cpSync(from, resolve(dist, dir), { recursive: true });

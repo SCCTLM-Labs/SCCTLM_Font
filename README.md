@@ -6,6 +6,7 @@ Adobe Illustrator CEP panel + local font compiler for Vietnamese glyph design, p
 
 - Adobe Illustrator 2022 (v26) or later (CEP 11/12, Windows or macOS)
 - Node.js 20+ (built with Node 22) and `npm ci` from the committed `package-lock.json`
+- Python 3.11+ and [uv](https://docs.astral.sh/uv/) for the local compiler sidecar (`compiler/pyproject.toml` + committed `uv.lock`); end users only need the packaged `bin/compiler/scctlm-font-compiler.exe` (Windows) / `bin/compiler/scctlm-font-compiler` (macOS)
 
 ## Architecture
 
@@ -28,6 +29,7 @@ src/core/coord-transform.ts (AI pt → Font UPM, baseline alignment, winding nor
 - **Diacritics engine:** `src/core/diacritic-composer.ts` supports Mode A direct contours and Mode B `<component>` composition. Anchors: base `top`/`bottom`/`horn`/`ogonek`/`stroke`, mark `_top`/`_bottom`/`_horn`/`_ogonek`/`_stroke`, and dual `_top` + `top` on `circumflexcomb`/`brevecomb` for mark-on-mark stacking (with optional explicit compounds such as `circumflexcomb_acutecomb`). Per-glyph nudges persist inside each `.glif` `<lib>` under `com.scctlm.componentDeltas`, so regeneration after moving a base anchor keeps manual offsets. Composed glyphs can be decomposed or replaced with AI vectors without touching other glyphs.
 - **Batch assignment:** `src/core/batch-assign.ts` sorts top-level Illustrator selection units (`GroupItem`/`CompoundPathItem`/`PathItem`) left-to-right, row-by-row and maps them to a typed Unicode sequence; `host/bridge.jsx` returns all units through the temp JSON response file (`payload.maxUnits` caps extraction).
 - **Sync back to Illustrator:** `host/bridge-draw.jsx` reads a temp request file, verifies the bound document id/name, draws cubic Bézier outlines onto the dedicated `SCCTLM_Editing` artboard with `SCCTLM_Guides`, and restores `app.coordinateSystem` in `finally`. No payload text is interpolated into `evalScript()`.
+- **OTF compiler sidecar (Phase 4):** `compiler/cli.py` validates a UFO v3 project (`preflight.py`: defusedxml + strict path containment, open contours, anchors, duplicate unicodes, `groups.plist` prefixes, component cycles, fallback `.notdef`) then compiles via `ufoLib2` + `ufo2ft` to a static CFF `.otf` (`optimizeCFF=1`; non-subroutinized by default). `vietnamese_features.py` computes `OS/2.usWinAscent`/`usWinDescent` from real glyph bounds plus padding while aligning `sTypoAscender`/`sTypoDescender` and `hhea` with `USE_TYPO_METRICS`, injects GSUB `ccmp` stacked-mark pairs, and relies on ufo2ft for GPOS `kern`/`mark`/`mkmk`. Output and `--result-json` are written atomically. `src/bridge/compiler-runner.ts` resolves `bin/compiler/` relative to the extension root, invokes `execFile` (no shell) with a single-flight lock and 30s timeout (`taskkill /PID <pid> /T /F` on Windows), parses `--result-json`, and maps `EBUSY`/`EACCES` font locks to recovery actions. `src/bridge/os-actions.ts` wraps `explorer.exe`/`fontview.exe` (Windows) and `/usr/bin/open` (macOS) while rejecting UNC paths, traversal and non-`.otf`/`.ttf` extensions.
 
 ## Dev install (symlink to `dist/`, dev only)
 
@@ -62,13 +64,26 @@ Restart Illustrator, then open **Window > Extensions > SCCTLM Font**. Because th
 4. **Decompose / replace:** **Decompose** converts one composed glyph to direct Mode A contours; **Assign from AI** on a composed cell replaces it with the selected AI vectors. Other auto-generated glyphs stay untouched.
 5. **Send to AI:** select a cell with a glyph and click **Send to AI** to draw its resolved cubic outlines on the `SCCTLM_Editing` artboard with `SCCTLM_Guides` metric guides.
 
+## Phase 4 panel usage
+
+1. **Build the sidecar** once per machine (requires `uv` and Python 3.11+):
+   - Windows: `pwsh -File compiler/build-exe.ps1` → `bin/compiler/scctlm-font-compiler.exe` (`--onedir`, no UPX; runs `uv sync --frozen`, `pip-audit`, PyInstaller).
+   - macOS: `bash compiler/build-mac.sh` → `bin/compiler/scctlm-font-compiler`.
+   - `npm run build` copies `bin/` into `dist/bin/`, so the dev-installed CEP extension resolves `bin/compiler/` automatically.
+2. Save the workspace with **Save .scctlm**, then click **Export Static .otf…**. Edit family/style/version/designer/copyright/UPM/ascender/descender and check the live `usWinAscent`/`usWinDescent` preview (computed from all glyph bounds including component-based stacked uppercase accents).
+3. **Pre-flight** lists blocking errors and warnings (open contours, anchors, duplicate unicodes, bad group prefixes, component cycles, missing `.notdef`). The compiler auto-generates a fallback `.notdef` in memory only; the source UFO is never mutated.
+4. **Dev Test Build** toggles an auto-incrementing family suffix (e.g. `MyFont Dev 001`) and optionally targets a **Document Fonts** folder. Use it to bypass Windows font locks (`EBUSY`/`EACCES`) and Illustrator's `AdobeFnt*.lst` cache while iterating kerning. If an export hits a lock, the modal offers **Export as Dev Test Build** and **Use New File Name**.
+5. After a successful export use **Open Output Folder** (`explorer.exe /select, <path>` or `/usr/bin/open -R`) and **Preview in Font Viewer** (`fontview.exe` or `/usr/bin/open -a "Font Book"`).
+
 ## Scripts
 
 | Script | Purpose |
 |---|---|
 | `npm run dev` | Vite dev server (browser preview only; CEP APIs unavailable) |
-| `npm run build` | `tsc --noEmit` + Vite production build to `dist/` (copies `CSXS/`, `host/`, `icons/`) |
-| `npm test` | Vitest unit suite (filename mangling, coordinate transform, UFO store, CEP client, JSX JSON polyfill, 134 Vietnamese presets, diacritic composition/deltas, batch assignment, bridge draw) |
+| `npm run build` | `tsc --noEmit` + Vite production build to `dist/` (copies `CSXS/`, `host/`, `icons/` and `bin/` if the sidecar is built) |
+| `npm test` | Vitest unit suite (filename mangling, coordinate transform, UFO store, CEP client, JSX JSON polyfill, 134 Vietnamese presets, diacritic composition/deltas, batch assignment, bridge draw, compiler runner lock/timeout/lock-recovery, safe OS actions) |
+| `compiler/build-exe.ps1` / `compiler/build-mac.sh` | `uv sync --frozen` + `pip-audit` + PyInstaller `--onedir --noupx` producing `bin/compiler/scctlm-font-compiler[.exe]` |
+| `pytest` in `compiler/` | Python compiler tests: Vietnamese `.otf` compile (134 codepoints, GPOS kern/mark/mkmk, GSUB ccmp, `usWinAscent`), component-cycle/path-traversal/XXE rejection, dev suffix isolation |
 | `npm run install:win` / `uninstall:win` | Windows dev junction + `PlayerDebugMode` |
 | `npm run install:mac` / `uninstall:mac` | macOS dev symlink + `PlayerDebugMode` |
 
@@ -83,12 +98,13 @@ Restart Illustrator, then open **Window > Extensions > SCCTLM Font**. Because th
 | `host/json2.jsx` | ES3 JSON stringify + recursive-descent parser (no eval) |
 | `src/core/` | UFO v3 filename mangling, coordinate transform, strict plist/XML, UFO store, diacritic composer, batch assign |
 | `src/data/` | Unicode categories, 134 Vietnamese NFC presets, combining mark specs |
-| `src/bridge/` | CEP single-flight client, scoped Node filesystem adapter |
-| `src/ui/` | Outline preview, numeric SVG path data, Unicode grid, anchor/diacritic editor |
+| `src/bridge/` | CEP single-flight client, scoped Node filesystem adapter, compiler sidecar runner, safe OS actions |
+| `src/ui/` | Outline preview, numeric SVG path data, Unicode grid, anchor/diacritic editor, Export Modal |
+| `compiler/` | Python 3.11+ sidecar (`cli.py`, `preflight.py`, `vietnamese_features.py`), pinned `pyproject.toml`/`uv.lock`, packaging scripts and pytest suite |
 | `scripts/` | Dev install/uninstall scripts for Windows (`.ps1`) and macOS (`.sh`) |
 | `tests/` | Vitest suites |
 
 ## Notes
 
 - `SCCTLM_Ilus` uses a build-free vanilla JS CEP layout; `SCCTLM_Font` keeps the same CEP manifest conventions, `window.cep_node.require` isolation, `PlayerDebugMode` CSXS 9–14 install/installer behavior, and ExtendScript style, but builds the panel with Vite + React + TypeScript as required by the plan.
-- No Illustrator runtime or Python ufoLib2 is required for `npm test`; the ufoLib2 compatibility test skips cleanly when the module is unavailable on the machine.
+- No Illustrator runtime or Python ufoLib2 is required for `npm test`; the ufoLib2 compatibility test skips cleanly when the module is unavailable on the machine. Python compiler tests run in `compiler/` via `uv run --frozen pytest` (or the project venv's `pytest`).

@@ -4,3 +4,15 @@ coverage/
 *.log
 .DS_Store
 Thumbs.db
+
+# Python compiler sidecar
+compiler/.venv/
+compiler/build/
+compiler/.pytest_cache/
+compiler/**/__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Packaged sidecar binaries (build with compiler/build-exe.ps1 or compiler/build-mac.sh)
+bin/
