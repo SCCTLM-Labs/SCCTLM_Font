@@ -9,19 +9,29 @@ import {
   type PairHitBox,
 } from '../core/glyph-layout';
 import type { MetricField } from '../core/kerning-store';
+import { defaultLocation, type DesignAxis, type DesignInstance } from '../core/designspace-store';
 import type { UfoGlyph } from '../core/types';
+import { VariableInterpolator, type VarMaster } from '../core/var-interpolator';
 import { contoursToPathData } from './path-data';
 import { resolveGlyphContours } from '../core/glyph-layout';
+import { VariablePreviewBar } from './VariablePreviewBar';
 
 export interface SelectedPair {
   left: string;
   right: string;
 }
 
+export interface ProofingVariableConfig {
+  axes: DesignAxis[];
+  masters: VarMaster[];
+  instances: DesignInstance[];
+}
+
 export interface ProofingCanvasProps {
   glyphs: Record<string, UfoGlyph>;
   kerning: KerningMap;
   groups: GroupsMap;
+  variable?: ProofingVariableConfig;
   text: string;
   unitsPerEm: number;
   ascender?: number;
@@ -172,6 +182,7 @@ export function ProofingCanvas({
   glyphs,
   kerning,
   groups,
+  variable,
   text,
   unitsPerEm,
   ascender,
@@ -199,6 +210,63 @@ export function ProofingCanvas({
   const renderLinesRef = useRef<RenderLine[]>([]);
   const [width, setWidth] = useState(720);
   const [cursor, setCursor] = useState('default');
+  const [previewLocation, setPreviewLocation] = useState<Record<string, number>>(() =>
+    defaultLocation(variable?.axes ?? []),
+  );
+  const [animating, setAnimating] = useState(false);
+
+  // Keep the preview location aligned with the declared axes.
+  useEffect(() => {
+    if (!variable) return;
+    setPreviewLocation((prev) => {
+      const next: Record<string, number> = {};
+      let changed = Object.keys(prev).length !== variable.axes.length;
+      for (const axis of variable.axes) {
+        const value = prev[axis.tag];
+        const resolved = typeof value === 'number' && Number.isFinite(value) ? value : axis.default;
+        if (resolved !== value) changed = true;
+        next[axis.tag] = resolved;
+      }
+      return changed ? next : prev;
+    });
+  }, [variable]);
+
+  const interpolator = useMemo(() => {
+    if (!variable || variable.masters.length < 2 || variable.axes.length === 0) return null;
+    return new VariableInterpolator(variable.axes, variable.masters);
+  }, [variable]);
+
+  useEffect(() => {
+    if (!animating || !variable || variable.axes.length === 0) return;
+    const axis = variable.axes[0];
+    let frame = 0;
+    let startedAt: number | null = null;
+    const durationMs = 1600;
+    const tick = (now: number) => {
+      if (startedAt === null) startedAt = now;
+      const cycle = ((now - startedAt) / durationMs) % 2;
+      const phase = cycle <= 1 ? cycle : 2 - cycle;
+      const value = axis.min + (axis.max - axis.min) * phase;
+      setPreviewLocation((prev) => ({ ...prev, [axis.tag]: Math.round(value * 100) / 100 }));
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [animating, variable]);
+
+  const displayed = useMemo(() => {
+    if (!interpolator) {
+      return { glyphs, kerning, groups };
+    }
+    return {
+      glyphs: interpolator.interpolateGlyphs(previewLocation),
+      kerning: interpolator.interpolateKerning(previewLocation),
+      groups: interpolator.interpolateGroups(previewLocation),
+    };
+  }, [interpolator, previewLocation, glyphs, kerning, groups]);
+  const activeGlyphs = displayed.glyphs;
+  const activeKerning = displayed.kerning;
+  const activeGroups = displayed.groups;
 
   const resolvedAscender = ascender ?? unitsPerEm * 0.8;
   const resolvedDescender = descender ?? -unitsPerEm * 0.2;
@@ -227,7 +295,7 @@ export function ProofingCanvas({
       for (const factor of WATERFALL_LEVELS) {
         const levelSize = Math.max(6, fontSize * factor);
         const scale = levelSize / unitsPerEm;
-        const layout = layoutText(normalizedText, glyphs, kerning, groups, {
+        const layout = layoutText(normalizedText, activeGlyphs, activeKerning, activeGroups, {
           unitsPerEm,
           fontSize: levelSize,
           tracking,
@@ -245,7 +313,7 @@ export function ProofingCanvas({
     } else {
       const scale = fontSize / unitsPerEm;
       const wrapWidth = Math.max(40, (width - PADDING * 2) / scale);
-      const layout = layoutText(normalizedText, glyphs, kerning, groups, {
+      const layout = layoutText(normalizedText, activeGlyphs, activeKerning, activeGroups, {
         unitsPerEm,
         fontSize,
         tracking,
@@ -265,25 +333,25 @@ export function ProofingCanvas({
     const contentBottom = last ? last.baselineY - resolvedDescender * last.scale : cursorY;
     const height = Math.max(220, Math.ceil(contentBottom + PADDING));
     return { renderLines: lines, canvasHeight: height };
-  }, [text, mode, fontSize, lineHeight, tracking, unitsPerEm, resolvedAscender, resolvedDescender, glyphs, kerning, groups, width]);
+  }, [text, mode, fontSize, lineHeight, tracking, unitsPerEm, resolvedAscender, resolvedDescender, activeGlyphs, activeKerning, activeGroups, width]);
 
   renderLinesRef.current = renderLines;
 
   const getPath = useCallback(
     (glyphName: string, memo: Map<string, string>): Path2D | null => {
-      const glyph = glyphs[glyphName];
+      const glyph = activeGlyphs[glyphName];
       if (!glyph) return null;
-      const signature = dependencySignature(glyphName, glyphs, memo, new Set());
+      const signature = dependencySignature(glyphName, activeGlyphs, memo, new Set());
       const cache = pathCacheRef.current;
       const cached = cache.get(glyphName);
       if (cached && cached.signature === signature) return cached.path;
-      const resolved = resolveGlyphContours(glyph, glyphs);
+      const resolved = resolveGlyphContours(glyph, activeGlyphs);
       const d = contoursToPathData(resolved.contours);
       const path = new Path2D(d);
       cache.set(glyphName, { signature, path });
       return path;
     },
-    [glyphs],
+    [activeGlyphs],
   );
 
   useEffect(() => {
@@ -459,7 +527,7 @@ export function ProofingCanvas({
 
     if (hit.kind === 'pair') {
       onSelectPair(hit.hit.left, hit.hit.right);
-      const current = lookupKerning(hit.hit.left, hit.hit.right, kerning, groups).value;
+      const current = lookupKerning(hit.hit.left, hit.hit.right, activeKerning, activeGroups).value;
       dragRef.current = {
         kind: 'kern',
         left: hit.hit.left,
@@ -540,7 +608,7 @@ export function ProofingCanvas({
       event.preventDefault();
       const step = event.shiftKey ? 1 : 10;
       const delta = key === 'ArrowRight' ? step : -step;
-      const current = lookupKerning(selectedPair.left, selectedPair.right, kerning, groups).value;
+      const current = lookupKerning(selectedPair.left, selectedPair.right, activeKerning, activeGroups).value;
       onSetPairKern(selectedPair.left, selectedPair.right, Math.round(current + delta));
     }
   };
@@ -553,6 +621,19 @@ export function ProofingCanvas({
       className="relative w-full rounded-md border border-neutral-700 bg-neutral-900 outline-none focus:border-sky-600"
       aria-label="Proofing canvas"
     >
+      {variable && variable.masters.length > 1 && variable.axes.length > 0 && (
+        <div className="border-b border-neutral-700 p-2">
+          <VariablePreviewBar
+            axes={variable.axes}
+            location={previewLocation}
+            onLocationChange={setPreviewLocation}
+            instances={variable.instances}
+            animating={animating}
+            onToggleAnimate={() => setAnimating((prev) => !prev)}
+            activeMasterLabel={interpolator ? undefined : 'single'}
+          />
+        </div>
+      )}
       <canvas
         ref={canvasRef}
         className="block w-full select-none"

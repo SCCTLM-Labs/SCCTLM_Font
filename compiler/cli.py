@@ -35,6 +35,7 @@ import ufo2ft  # noqa: E402
 import ufoLib2  # noqa: E402
 
 import preflight  # noqa: E402
+import var_compile  # noqa: E402
 import vietnamese_features  # noqa: E402
 from preflight import PathContainmentError, PreflightError, PreflightReport  # noqa: E402
 
@@ -373,6 +374,85 @@ def handle_compile_otf(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     return payload, EXIT_OK
 
 
+def _resolve_designspace_paths(args: argparse.Namespace) -> tuple[Path, Path]:
+    ds_arg = getattr(args, "designspace", None)
+    if not isinstance(ds_arg, str) or not ds_arg.strip():
+        raise CompilerError("INVALID_ARGUMENTS", "--designspace is required")
+    if "\0" in ds_arg:
+        raise CompilerError("INVALID_ARGUMENTS", "--designspace contains a NUL byte")
+    ds_path = Path(ds_arg).resolve()
+    if ds_path.suffix.lower() != ".designspace":
+        raise CompilerError("INVALID_ARGUMENTS", "--designspace must end with .designspace")
+    root_raw = getattr(args, "project_root", None)
+    project_root = Path(root_raw).resolve() if root_raw else ds_path.parent
+    if not preflight.is_relative_to(ds_path, project_root):
+        raise CompilerError(
+            "PATH_CONTAINMENT",
+            f"DesignSpace path {str(ds_path)!r} is outside project root {str(project_root)!r}",
+        )
+    return ds_path, project_root
+
+
+def _raise_var_error(exc: var_compile.VarCompileError) -> None:
+    raise CompilerError(
+        exc.code,
+        exc.message,
+        errors=list(exc.errors),
+        warnings=list(exc.warnings),
+        details=dict(exc.details),
+    ) from exc
+
+
+def handle_compile_family(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    ds_path, project_root = _resolve_designspace_paths(args)
+    out_dir_raw = getattr(args, "out_dir", None)
+    if not isinstance(out_dir_raw, str) or not out_dir_raw.strip():
+        raise CompilerError("INVALID_ARGUMENTS", "--out-dir is required")
+    if "\0" in out_dir_raw:
+        raise CompilerError("INVALID_ARGUMENTS", "--out-dir contains a NUL byte")
+    out_dir = Path(out_dir_raw).resolve()
+    try:
+        payload = var_compile.compile_family(
+            ds_path, out_dir, project_root=project_root, args=args
+        )
+    except var_compile.VarCompileError as exc:
+        _raise_var_error(exc)
+    return payload, EXIT_OK
+
+
+def handle_compile_variable(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    ds_path, project_root = _resolve_designspace_paths(args)
+    out_raw = getattr(args, "out", None)
+    if not isinstance(out_raw, str) or not out_raw.strip():
+        raise CompilerError("INVALID_ARGUMENTS", "--out is required")
+    if "\0" in out_raw:
+        raise CompilerError("INVALID_ARGUMENTS", "--out contains a NUL byte")
+    out_path = Path(out_raw).resolve()
+    if out_path.suffix.lower() != ".ttf":
+        raise CompilerError("INVALID_ARGUMENTS", "--out must end with .ttf")
+    cff2_raw = getattr(args, "cff2_out", None)
+    cff2_path: Path | None = None
+    if cff2_raw is not None:
+        if not isinstance(cff2_raw, str) or not cff2_raw.strip():
+            raise CompilerError("INVALID_ARGUMENTS", "--cff2-out must not be empty")
+        if "\0" in cff2_raw:
+            raise CompilerError("INVALID_ARGUMENTS", "--cff2-out contains a NUL byte")
+        cff2_path = Path(cff2_raw).resolve()
+        if cff2_path.suffix.lower() != ".otf":
+            raise CompilerError("INVALID_ARGUMENTS", "--cff2-out must end with .otf")
+    try:
+        payload = var_compile.compile_variable(
+            ds_path,
+            out_path,
+            cff2_out_path=cff2_path,
+            project_root=project_root,
+            args=args,
+        )
+    except var_compile.VarCompileError as exc:
+        _raise_var_error(exc)
+    return payload, EXIT_OK
+
+
 def handle_validate_ufo(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     ufo_path, project_root = _resolve_project_paths(args)
     try:
@@ -412,6 +492,8 @@ def handle_validate_ufo(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 CommandHandler = Callable[[argparse.Namespace], tuple[dict[str, Any], int]]
 COMMANDS: dict[str, CommandHandler] = {
     "compile-otf": handle_compile_otf,
+    "compile-family": handle_compile_family,
+    "compile-variable": handle_compile_variable,
     "validate-ufo": handle_validate_ufo,
 }
 
@@ -423,6 +505,19 @@ def _add_common_result_flag(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="Write structured JSON result to this file (atomic temp+rename).",
     )
+
+
+def _add_multi_master_metadata_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--project-root", default=None, help="Containment root (default: designspace folder)")
+    parser.add_argument("--dev-family-suffix", default=None, help="Append suffix to family name in memory")
+    parser.add_argument("--family-name", default=None)
+    parser.add_argument("--version", default=None, help="Version e.g. 1.000")
+    parser.add_argument("--designer", default=None)
+    parser.add_argument("--copyright", default=None)
+    parser.add_argument("--units-per-em", dest="units_per_em", type=int, default=None)
+    parser.add_argument("--ascender", default=None)
+    parser.add_argument("--descender", default=None)
+    _add_common_result_flag(parser)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -451,6 +546,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="Enable CFF subroutinization (slower; disabled by default)",
     )
     _add_common_result_flag(compile_parser)
+
+    family_parser = subparsers.add_parser(
+        "compile-family", help="Instantiate designspace instances and compile Static CFF v1 .otf family"
+    )
+    family_parser.add_argument("--designspace", required=True, help="Path to the DesignSpace v5 XML manifest")
+    family_parser.add_argument("--out-dir", dest="out_dir", required=True, help="Output directory for .otf instances")
+    family_parser.add_argument(
+        "--subroutinize",
+        action="store_true",
+        help="Enable CFF subroutinization (slower; disabled by default)",
+    )
+    _add_multi_master_metadata_flags(family_parser)
+
+    variable_parser = subparsers.add_parser(
+        "compile-variable", help="Compile a DesignSpace v5 project to Variable .ttf (gvar) and optional CFF2 .otf"
+    )
+    variable_parser.add_argument("--designspace", required=True, help="Path to the DesignSpace v5 XML manifest")
+    variable_parser.add_argument("--out", required=True, help="Output Variable .ttf path (gvar)")
+    variable_parser.add_argument("--cff2-out", dest="cff2_out", default=None, help="Optional Variable .otf path (CFF2)")
+    _add_multi_master_metadata_flags(variable_parser)
 
     validate_parser = subparsers.add_parser("validate-ufo", help="Run preflight validation only")
     validate_parser.add_argument("--ufo", required=True, help="Path to the UFO v3 project folder")

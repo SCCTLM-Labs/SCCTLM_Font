@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createCompilerRunner,
+  type CompileFamilyResult,
   type CompileOtfResult,
+  type CompileVariableResult,
   type CompilerRunner,
 } from '../bridge/compiler-runner';
 import { getCepNode } from '../bridge/node-fs';
 import { createOsActions, type OsActions } from '../bridge/os-actions';
 import { flattenGlyphContours } from '../core/diacritic-composer';
 import { outlineBounds } from '../core/glyph-layout';
+import type { DesignAxis, DesignInstance } from '../core/designspace-store';
 import type { FontInfo, UfoGlyph } from '../core/types';
+
+export type ExportMode = 'static' | 'family' | 'variable';
 
 export interface ExportModalProps {
   open: boolean;
@@ -16,8 +21,13 @@ export interface ExportModalProps {
   glyphs: Record<string, UfoGlyph>;
   fontInfo: FontInfo;
   workspacePath: string;
+  designSpacePath?: string;
+  projectRoot?: string;
+  axes?: DesignAxis[];
+  instances?: DesignInstance[];
   onMetadataChange?: (info: FontInfo) => void;
   onExported?: (result: CompileOtfResult) => void;
+  onSaveProject?: () => Promise<void> | void;
 }
 
 interface ExportMetadata {
@@ -182,6 +192,26 @@ function incrementOutPath(path: string): string {
   return `${stem}-${Number.isFinite(current) ? current + 1 : 2}${match[3]}`;
 }
 
+function computeVariablePaths(
+  baseDir: string,
+  familyName: string,
+  devBuild: boolean,
+  devSuffix: string,
+): { ttf: string; cff2: string } {
+  const family =
+    devBuild && devSuffix.trim()
+      ? `${familyName.trim() || 'SCCTLM Font'} ${devSuffix.trim()}`
+      : familyName.trim() || 'SCCTLM Font';
+  const stem = `${sanitizeFilePart(family)}-VF`;
+  const ttf = baseDir ? joinLocal(baseDir, `${stem}.ttf`) : `${stem}.ttf`;
+  const cff2 = baseDir ? joinLocal(baseDir, `${stem}-CFF2.otf`) : `${stem}-CFF2.otf`;
+  return { ttf, cff2 };
+}
+
+function computeFamilyOutDir(baseDir: string): string {
+  return baseDir ? joinLocal(baseDir, 'Family') : 'Family';
+}
+
 function computePreviewMetrics(
   glyphs: Record<string, UfoGlyph>,
   unitsPerEm: number,
@@ -216,8 +246,13 @@ export function ExportModal({
   glyphs,
   fontInfo,
   workspacePath,
+  designSpacePath,
+  projectRoot,
+  axes = [],
+  instances = [],
   onMetadataChange,
   onExported,
+  onSaveProject,
 }: ExportModalProps) {
   const runner = useMemo<CompilerRunner | null>(() => {
     if (!getCepNode()) return null;
@@ -236,17 +271,27 @@ export function ExportModal({
     }
   }, []);
 
+  const [mode, setMode] = useState<ExportMode>('static');
   const [metadata, setMetadata] = useState<ExportMetadata>(() => metadataFromFontInfo(fontInfo));
   const [ufoPath, setUfoPath] = useState(workspacePath);
+  const [designSpacePathValue, setDesignSpacePathValue] = useState(designSpacePath ?? '');
   const [baseOutputDir, setBaseOutputDir] = useState('');
   const [outPath, setOutPath] = useState('');
   const [outPathTouched, setOutPathTouched] = useState(false);
+  const [familyOutDir, setFamilyOutDir] = useState('');
+  const [variableOutPath, setVariableOutPath] = useState('');
+  const [cff2OutPath, setCff2OutPath] = useState('');
+  const [variableOutTouched, setVariableOutTouched] = useState(false);
+  const [exportCff2, setExportCff2] = useState(true);
   const [devBuild, setDevBuild] = useState(false);
   const [devSuffix, setDevSuffix] = useState('Dev 001');
   const [useDocumentFonts, setUseDocumentFonts] = useState(false);
   const [status, setStatus] = useState<StatusState>({ kind: 'idle', message: '' });
   const [actionStatus, setActionStatus] = useState<StatusState>({ kind: 'idle', message: '' });
   const [lastResult, setLastResult] = useState<CompileOtfResult | null>(null);
+  const [lastFamilyResult, setLastFamilyResult] = useState<CompileFamilyResult | null>(null);
+  const [lastVariableResult, setLastVariableResult] = useState<CompileVariableResult | null>(null);
+  const [lastOutputPaths, setLastOutputPaths] = useState<string[]>([]);
   const [preflight, setPreflight] = useState<PreflightState>({
     status: 'idle',
     errors: [],
@@ -303,35 +348,56 @@ export function ExportModal({
     initializedOpenRef.current = true;
     const draft = metadataFromFontInfo(fontInfo);
     const baseDir = defaultOutputDir(workspacePath);
+    setMode('static');
     setMetadata(draft);
     setUfoPath(workspacePath);
+    setDesignSpacePathValue(designSpacePath ?? (baseDir ? joinLocal(baseDir, 'font.designspace') : 'font.designspace'));
     setBaseOutputDir(baseDir);
     setOutPath(computeOutPath(baseDir, draft.familyName, draft.styleName, false, '', false));
     setOutPathTouched(false);
+    setFamilyOutDir(computeFamilyOutDir(baseDir));
+    const variablePaths = computeVariablePaths(baseDir, draft.familyName, false, '');
+    setVariableOutPath(variablePaths.ttf);
+    setCff2OutPath(variablePaths.cff2);
+    setVariableOutTouched(false);
+    setExportCff2(true);
     setDevBuild(false);
     setDevSuffix('Dev 001');
     setUseDocumentFonts(false);
     setStatus({ kind: 'idle', message: '' });
     setActionStatus({ kind: 'idle', message: '' });
     setLastResult(null);
-  }, [open, fontInfo, workspacePath]);
+    setLastFamilyResult(null);
+    setLastVariableResult(null);
+    setLastOutputPaths([]);
+  }, [open, fontInfo, workspacePath, designSpacePath]);
 
-  // Keep the auto-computed output path in sync until the user edits it manually.
+  // Keep the auto-computed output paths in sync until the user edits them manually.
   useEffect(() => {
     if (!open || outPathTouched) return;
-    setOutPath(
-      computeOutPath(
-        baseOutputDir,
-        metadata.familyName,
-        metadata.styleName,
-        devBuild,
-        devSuffix,
-        useDocumentFonts,
-      ),
-    );
+    if (mode === 'static') {
+      setOutPath(
+        computeOutPath(
+          baseOutputDir,
+          metadata.familyName,
+          metadata.styleName,
+          devBuild,
+          devSuffix,
+          useDocumentFonts,
+        ),
+      );
+      return;
+    }
+    if (mode === 'variable' && !variableOutTouched) {
+      const paths = computeVariablePaths(baseOutputDir, metadata.familyName, devBuild, devSuffix);
+      setVariableOutPath(paths.ttf);
+      setCff2OutPath(paths.cff2);
+    }
   }, [
+    mode,
     open,
     outPathTouched,
+    variableOutTouched,
     baseOutputDir,
     metadata.familyName,
     metadata.styleName,
@@ -345,6 +411,14 @@ export function ExportModal({
     if (!open) return;
     let cancelled = false;
     const localErrors: string[] = [];
+    if (mode !== 'static') {
+      const designErrors: string[] = [];
+      if (!(designSpacePathValue || designSpacePath || '').trim()) {
+        designErrors.push('DesignSpace path is required for family/variable export.');
+      }
+      setPreflight({ status: 'done', errors: designErrors, warnings: localWarnings });
+      return;
+    }
     if (!ufoPath.trim()) localErrors.push('UFO project path is required.');
     if (!runner) {
       setPreflight({ status: 'unavailable', errors: localErrors, warnings: localWarnings });
@@ -381,7 +455,7 @@ export function ExportModal({
       cancelled = true;
       clearTimeout(handle);
     };
-  }, [open, ufoPath, runner, localWarnings, preflightNonce]);
+  }, [open, mode, ufoPath, designSpacePathValue, designSpacePath, runner, localWarnings, preflightNonce]);
 
   const updateMetadata = useCallback((patch: Partial<ExportMetadata>) => {
     setMetadata((prev) => ({ ...prev, ...patch }));
@@ -391,6 +465,7 @@ export function ExportModal({
     setDevBuild(checked);
     if (checked) setDevSuffix(allocateDevSuffix());
     setOutPathTouched(false);
+    setVariableOutTouched(false);
   }, []);
 
   const handleToggleDocumentFonts = useCallback((checked: boolean) => {
@@ -401,6 +476,7 @@ export function ExportModal({
   const handleAdvanceDevSuffix = useCallback(() => {
     setDevSuffix(allocateDevSuffix());
     setOutPathTouched(false);
+    setVariableOutTouched(false);
   }, []);
 
   const handleExport = useCallback(async () => {
@@ -411,42 +487,146 @@ export function ExportModal({
       });
       return;
     }
+    if (mode === 'static') {
+      const validation = [...metadataErrors];
+      if (!ufoPath.trim()) validation.push('UFO project path is required.');
+      if (!outPath.trim()) validation.push('Output .otf path is required.');
+      if (validation.length > 0) {
+        setStatus({ kind: 'error', message: validation.join(' ') });
+        return;
+      }
+      setStatus({ kind: 'running', message: `Compiling ${effectiveFamilyName} → ${outPath.trim()}…` });
+      setActionStatus({ kind: 'idle', message: '' });
+      setLastResult(null);
+      setLastFamilyResult(null);
+      setLastVariableResult(null);
+      setLastOutputPaths([]);
+      try {
+        const result = await runner.compileOtf({
+          ufoPath: ufoPath.trim(),
+          outPath: outPath.trim(),
+          ...(devBuild ? { devFamilySuffix: devSuffix.trim() } : {}),
+          familyName: metadata.familyName.trim(),
+          styleName: metadata.styleName.trim(),
+          version: metadata.version.trim(),
+          designer: metadata.designer,
+          copyright: metadata.copyright,
+          unitsPerEm: metadata.unitsPerEm,
+          ascender: metadata.ascender,
+          descender: metadata.descender,
+        });
+        setLastResult(result);
+        if (result.ok) {
+          setLastOutputPaths(result.outputPath ? [result.outputPath] : []);
+          const duration = typeof result.durationMs === 'number' ? ` in ${Math.round(result.durationMs)} ms` : '';
+          setStatus({
+            kind: 'success',
+            message: `Exported ${result.outputPath ?? outPath} — ${result.glyphCount ?? 0} glyph(s), ${result.kernPairs ?? 0} kern pair(s)${duration}.`,
+          });
+          onMetadataChange?.(mergeFontInfoMetadata(fontInfo, metadata));
+          onExported?.(result);
+          if (devBuild) setDevSuffix(allocateDevSuffix());
+        } else {
+          setStatus({ kind: 'error', message: result.message ?? 'Export failed.' });
+        }
+      } catch (err) {
+        setStatus({
+          kind: 'error',
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    const designSpace = (designSpacePathValue || designSpacePath || '').trim();
     const validation = [...metadataErrors];
-    if (!ufoPath.trim()) validation.push('UFO project path is required.');
-    if (!outPath.trim()) validation.push('Output .otf path is required.');
+    if (!designSpace) validation.push('DesignSpace path is required for family/variable export.');
+    if (mode === 'family' && !familyOutDir.trim()) validation.push('Family output directory is required.');
+    if (mode === 'variable' && !variableOutPath.trim()) validation.push('Variable .ttf output path is required.');
+    if (mode === 'variable' && exportCff2 && !cff2OutPath.trim()) {
+      validation.push('CFF2 .otf output path is required when CFF2 export is enabled.');
+    }
     if (validation.length > 0) {
       setStatus({ kind: 'error', message: validation.join(' ') });
       return;
     }
-    setStatus({ kind: 'running', message: `Compiling ${effectiveFamilyName} → ${outPath.trim()}…` });
+    setStatus({
+      kind: 'running',
+      message:
+        mode === 'family'
+          ? `Compiling ${effectiveFamilyName} family → ${familyOutDir.trim()}…`
+          : `Compiling ${effectiveFamilyName} variable font → ${variableOutPath.trim()}…`,
+    });
     setActionStatus({ kind: 'idle', message: '' });
     setLastResult(null);
+    setLastFamilyResult(null);
+    setLastVariableResult(null);
+    setLastOutputPaths([]);
     try {
-      const result = await runner.compileOtf({
-        ufoPath: ufoPath.trim(),
-        outPath: outPath.trim(),
-        ...(devBuild ? { devFamilySuffix: devSuffix.trim() } : {}),
-        familyName: metadata.familyName.trim(),
-        styleName: metadata.styleName.trim(),
-        version: metadata.version.trim(),
-        designer: metadata.designer,
-        copyright: metadata.copyright,
-        unitsPerEm: metadata.unitsPerEm,
-        ascender: metadata.ascender,
-        descender: metadata.descender,
-      });
-      setLastResult(result);
-      if (result.ok) {
-        const duration = typeof result.durationMs === 'number' ? ` in ${Math.round(result.durationMs)} ms` : '';
-        setStatus({
-          kind: 'success',
-          message: `Exported ${result.outputPath ?? outPath} — ${result.glyphCount ?? 0} glyph(s), ${result.kernPairs ?? 0} kern pair(s)${duration}.`,
+      if (onSaveProject) await onSaveProject();
+      if (mode === 'family') {
+        const result = await runner.compileFamily({
+          designSpacePath: designSpace,
+          outDir: familyOutDir.trim(),
+          ...(projectRoot ? { projectRoot } : {}),
+          ...(devBuild ? { devFamilySuffix: devSuffix.trim() } : {}),
+          familyName: metadata.familyName.trim(),
+          version: metadata.version.trim(),
+          designer: metadata.designer,
+          copyright: metadata.copyright,
+          unitsPerEm: metadata.unitsPerEm,
+          ascender: metadata.ascender,
+          descender: metadata.descender,
         });
-        onMetadataChange?.(mergeFontInfoMetadata(fontInfo, metadata));
-        onExported?.(result);
-        if (devBuild) setDevSuffix(allocateDevSuffix());
+        setLastFamilyResult(result);
+        if (result.ok) {
+          const outputs = result.outputs.map((entry) => entry.outputPath);
+          setLastOutputPaths(outputs);
+          const duration = typeof result.durationMs === 'number' ? ` in ${Math.round(result.durationMs)} ms` : '';
+          setStatus({
+            kind: 'success',
+            message: `Exported ${outputs.length} Static CFF v1 .otf instance(s)${
+              result.synthesizedDefault ? ' (auto-synthesized default master)' : ''
+            }${duration}: ${result.outputs.map((entry) => entry.styleName).join(', ')}.`,
+          });
+          onMetadataChange?.(mergeFontInfoMetadata(fontInfo, metadata));
+          if (devBuild) setDevSuffix(allocateDevSuffix());
+        } else {
+          setStatus({ kind: 'error', message: result.message ?? 'Family export failed.' });
+        }
       } else {
-        setStatus({ kind: 'error', message: result.message ?? 'Export failed.' });
+        const result = await runner.compileVariable({
+          designSpacePath: designSpace,
+          outPath: variableOutPath.trim(),
+          ...(exportCff2 ? { cff2OutPath: cff2OutPath.trim() } : {}),
+          ...(projectRoot ? { projectRoot } : {}),
+          ...(devBuild ? { devFamilySuffix: devSuffix.trim() } : {}),
+          familyName: metadata.familyName.trim(),
+          version: metadata.version.trim(),
+          designer: metadata.designer,
+          copyright: metadata.copyright,
+          unitsPerEm: metadata.unitsPerEm,
+          ascender: metadata.ascender,
+          descender: metadata.descender,
+        });
+        setLastVariableResult(result);
+        if (result.ok) {
+          const paths = [result.outputPath, result.cff2OutputPath].filter(
+            (path): path is string => typeof path === 'string' && path.length > 0,
+          );
+          setLastOutputPaths(paths);
+          const duration = typeof result.durationMs === 'number' ? ` in ${Math.round(result.durationMs)} ms` : '';
+          setStatus({
+            kind: 'success',
+            message: `Exported Variable Font (${result.tables?.filter((tag) => ['fvar', 'STAT', 'gvar', 'CFF2', 'HVAR'].includes(tag)).join(', ')}) ${
+              result.synthesizedDefault ? 'with auto-synthesized default master ' : ''
+            }${duration}.`,
+          });
+          onMetadataChange?.(mergeFontInfoMetadata(fontInfo, metadata));
+          if (devBuild) setDevSuffix(allocateDevSuffix());
+        } else {
+          setStatus({ kind: 'error', message: result.message ?? 'Variable export failed.' });
+        }
       }
     } catch (err) {
       setStatus({
@@ -456,9 +636,17 @@ export function ExportModal({
     }
   }, [
     runner,
+    mode,
     metadataErrors,
     ufoPath,
     outPath,
+    designSpacePathValue,
+    designSpacePath,
+    familyOutDir,
+    variableOutPath,
+    cff2OutPath,
+    exportCff2,
+    projectRoot,
     effectiveFamilyName,
     devBuild,
     devSuffix,
@@ -466,6 +654,7 @@ export function ExportModal({
     fontInfo,
     onMetadataChange,
     onExported,
+    onSaveProject,
   ]);
 
   const handleDevRecovery = useCallback(() => {
@@ -487,7 +676,11 @@ export function ExportModal({
   }, []);
 
   const handleOpenOutputFolder = useCallback(async () => {
-    const target = lastResult?.outputPath ?? outPath.trim();
+    const target =
+      lastOutputPaths[0] ??
+      lastVariableResult?.outputPath ??
+      lastFamilyResult?.outputs[0]?.outputPath ??
+      (mode === 'variable' ? variableOutPath.trim() : mode === 'family' ? familyOutDir.trim() : outPath.trim());
     if (!osActions) {
       setActionStatus({ kind: 'error', message: 'Opening folders requires the CEP Node runtime inside Illustrator.' });
       return;
@@ -499,10 +692,13 @@ export function ExportModal({
     } catch (err) {
       setActionStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
     }
-  }, [lastResult, outPath, osActions]);
+  }, [lastOutputPaths, lastVariableResult, lastFamilyResult, mode, variableOutPath, familyOutDir, outPath, osActions]);
 
   const handlePreviewFont = useCallback(async () => {
-    const target = lastResult?.outputPath ?? outPath.trim();
+    const target =
+      lastOutputPaths.find((path) => /\.(otf|ttf)$/i.test(path)) ??
+      lastResult?.outputPath ??
+      (mode === 'variable' ? variableOutPath.trim() : outPath.trim());
     if (!osActions) {
       setActionStatus({ kind: 'error', message: 'Font preview requires the CEP Node runtime inside Illustrator.' });
       return;
@@ -514,19 +710,29 @@ export function ExportModal({
     } catch (err) {
       setActionStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
     }
-  }, [lastResult, outPath, osActions]);
+  }, [lastOutputPaths, lastResult, mode, variableOutPath, outPath, osActions]);
 
   if (!open) return null;
 
   const running = status.kind === 'running';
   const preflightHasErrors = preflight.status === 'done' && preflight.errors.length > 0;
   const canExport = Boolean(runner) && !running && !preflightHasErrors;
+  const activeFailure =
+    mode === 'static'
+      ? lastResult
+      : mode === 'family'
+        ? lastFamilyResult && !lastFamilyResult.ok
+          ? lastFamilyResult
+          : null
+        : lastVariableResult && !lastVariableResult.ok
+          ? lastVariableResult
+          : null;
   const outputLocked = Boolean(
-    lastResult &&
-      !lastResult.ok &&
-      (lastResult.outputLocked || lastResult.code === 'EBUSY' || lastResult.code === 'EACCES'),
+    activeFailure &&
+      !activeFailure.ok &&
+      (activeFailure.outputLocked || activeFailure.code === 'EBUSY' || activeFailure.code === 'EACCES'),
   );
-  const successOutput = lastResult?.ok ? lastResult.outputPath : undefined;
+  const successOutput = lastOutputPaths[0];
 
   return (
     <div
@@ -539,11 +745,18 @@ export function ExportModal({
         <header className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-200">
-              Export Static .otf
+              {mode === 'static'
+                ? 'Export Static .otf'
+                : mode === 'family'
+                  ? 'Export Static .otf Family'
+                  : 'Export Variable Font'}
             </h2>
             <p className="text-[11px] text-neutral-400">
-              Compiles the UFO v3 workspace with a local fontTools + ufo2ft sidecar (CFF cubic Bézier,
-              GPOS kern/mark/mkmk, GSUB ccmp, Vietnamese-safe vertical metrics).
+              {mode === 'static'
+                ? 'Compiles the UFO v3 workspace with a local fontTools + ufo2ft sidecar (CFF cubic Bézier, GPOS kern/mark/mkmk, GSUB ccmp, Vietnamese-safe vertical metrics).'
+                : mode === 'family'
+                  ? 'Instantiates every named DesignSpace instance via ufoProcessor + fontMath and compiles each to a true Static CFF v1 .otf via ufo2ft.compileOTF().'
+                  : 'Compiles the DesignSpace with ufo2ft: Variable .ttf (gvar, default) plus optional Variable .otf (CFF2), emitting fvar, STAT and HVAR. Missing default master (Regular 400) is synthesized automatically.'}
             </p>
           </div>
           <button
@@ -555,6 +768,42 @@ export function ExportModal({
             Close
           </button>
         </header>
+
+        <div className="flex flex-wrap gap-1 rounded-md border border-neutral-700 bg-neutral-950/60 p-1" role="tablist">
+          {(
+            [
+              ['static', 'Static .otf (Single Master)'],
+              ['family', 'Static .otf Family (all instances)'],
+              ['variable', 'Variable Font (.ttf gvar + .otf CFF2)'],
+            ] as Array<[ExportMode, string]>
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={mode === value}
+              onClick={() => {
+                setMode(value);
+                setStatus({ kind: 'idle', message: '' });
+                setLastOutputPaths([]);
+              }}
+              disabled={running}
+              className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium disabled:opacity-40 ${
+                mode === value
+                  ? 'bg-sky-700 text-white'
+                  : 'bg-transparent text-neutral-400 hover:bg-neutral-800'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {mode !== 'static' && (
+          <p className="text-[11px] text-neutral-400">
+            {axes.length} axis(es) · {instances.length} named instance(s)
+            {instances.length > 0 ? `: ${instances.map((instance) => instance.styleName || instance.name).join(', ')}` : ''}
+          </p>
+        )}
 
         {!runner && (
           <p className="rounded-md border border-amber-700/60 bg-amber-950/40 p-2 text-[11px] text-amber-300">
@@ -726,27 +975,96 @@ export function ExportModal({
           <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
             Project &amp; output
           </h3>
-          <label className="block space-y-1 text-[11px] text-neutral-400">
-            UFO v3 project folder (.scctlm)
-            <input
-              value={ufoPath}
-              onChange={(e) => setUfoPath(e.target.value)}
-              spellCheck={false}
-              className={`${inputClass} font-mono text-[11px]`}
-            />
-          </label>
-          <label className="block space-y-1 text-[11px] text-neutral-400">
-            Output .otf path
-            <input
-              value={outPath}
-              onChange={(e) => {
-                setOutPath(e.target.value);
-                setOutPathTouched(true);
-              }}
-              spellCheck={false}
-              className={`${inputClass} font-mono text-[11px]`}
-            />
-          </label>
+          {mode === 'static' ? (
+            <>
+              <label className="block space-y-1 text-[11px] text-neutral-400">
+                UFO v3 project folder (.scctlm)
+                <input
+                  value={ufoPath}
+                  onChange={(e) => setUfoPath(e.target.value)}
+                  spellCheck={false}
+                  className={`${inputClass} font-mono text-[11px]`}
+                />
+              </label>
+              <label className="block space-y-1 text-[11px] text-neutral-400">
+                Output .otf path
+                <input
+                  value={outPath}
+                  onChange={(e) => {
+                    setOutPath(e.target.value);
+                    setOutPathTouched(true);
+                  }}
+                  spellCheck={false}
+                  className={`${inputClass} font-mono text-[11px]`}
+                />
+              </label>
+            </>
+          ) : (
+            <>
+              <label className="block space-y-1 text-[11px] text-neutral-400">
+                DesignSpace v5 manifest (.designspace)
+                <input
+                  value={designSpacePathValue}
+                  onChange={(e) => setDesignSpacePathValue(e.target.value)}
+                  spellCheck={false}
+                  className={`${inputClass} font-mono text-[11px]`}
+                />
+              </label>
+              {onSaveProject && (
+                <p className="text-[11px] text-neutral-500">
+                  The current masters, groups and designspace are saved before compiling.
+                </p>
+              )}
+              {mode === 'family' ? (
+                <label className="block space-y-1 text-[11px] text-neutral-400">
+                  Output folder for family .otf instances
+                  <input
+                    value={familyOutDir}
+                    onChange={(e) => setFamilyOutDir(e.target.value)}
+                    spellCheck={false}
+                    className={`${inputClass} font-mono text-[11px]`}
+                  />
+                </label>
+              ) : (
+                <>
+                  <label className="block space-y-1 text-[11px] text-neutral-400">
+                    Variable .ttf path (gvar, default)
+                    <input
+                      value={variableOutPath}
+                      onChange={(e) => {
+                        setVariableOutPath(e.target.value);
+                        setVariableOutTouched(true);
+                      }}
+                      spellCheck={false}
+                      className={`${inputClass} font-mono text-[11px]`}
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-neutral-200">
+                    <input
+                      type="checkbox"
+                      checked={exportCff2}
+                      onChange={(e) => setExportCff2(e.target.checked)}
+                    />
+                    Also export Variable .otf (CFF2)
+                  </label>
+                  {exportCff2 && (
+                    <label className="block space-y-1 text-[11px] text-neutral-400">
+                      Optional Variable CFF2 .otf path
+                      <input
+                        value={cff2OutPath}
+                        onChange={(e) => {
+                          setCff2OutPath(e.target.value);
+                          setVariableOutTouched(true);
+                        }}
+                        spellCheck={false}
+                        className={`${inputClass} font-mono text-[11px]`}
+                      />
+                    </label>
+                  )}
+                </>
+              )}
+            </>
+          )}
         </section>
 
         <section className="space-y-1 rounded-md border border-neutral-700 bg-neutral-950/60 p-3">
@@ -763,30 +1081,39 @@ export function ExportModal({
               Re-run pre-flight
             </button>
           </div>
-          {preflight.status === 'running' && (
-            <p className="text-[11px] text-neutral-400">Running pre-flight validation…</p>
-          )}
-          {preflight.status === 'unavailable' && (
-            <p className="text-[11px] text-amber-300">
-              Sidecar pre-flight unavailable without the CEP Node runtime; local warnings:
+          {mode !== 'static' ? (
+            <p className="text-[11px] text-neutral-400">
+              Each master UFO is pre-flighted inside compile-{mode === 'family' ? 'family' : 'variable'} before
+              any output is written. DesignSpace paths are validated against the project root.
             </p>
-          )}
-          {preflight.errors.length > 0 && (
-            <ul className="list-disc space-y-1 rounded-md border border-red-800/60 bg-red-950/30 p-2 pl-5 text-[11px] text-red-300">
-              {preflight.errors.map((error, index) => (
-                <li key={index}>{error}</li>
-              ))}
-            </ul>
-          )}
-          {preflight.warnings.length > 0 && (
-            <ul className="list-disc space-y-1 rounded-md border border-amber-700/50 bg-amber-950/30 p-2 pl-5 text-[11px] text-amber-300">
-              {preflight.warnings.map((warning, index) => (
-                <li key={index}>{warning}</li>
-              ))}
-            </ul>
-          )}
-          {preflight.status === 'done' && preflight.errors.length === 0 && preflight.warnings.length === 0 && (
-            <p className="text-[11px] text-emerald-400">Pre-flight checks passed.</p>
+          ) : (
+            <>
+              {preflight.status === 'running' && (
+                <p className="text-[11px] text-neutral-400">Running pre-flight validation…</p>
+              )}
+              {preflight.status === 'unavailable' && (
+                <p className="text-[11px] text-amber-300">
+                  Sidecar pre-flight unavailable without the CEP Node runtime; local warnings:
+                </p>
+              )}
+              {preflight.errors.length > 0 && (
+                <ul className="list-disc space-y-1 rounded-md border border-red-800/60 bg-red-950/30 p-2 pl-5 text-[11px] text-red-300">
+                  {preflight.errors.map((error, index) => (
+                    <li key={index}>{error}</li>
+                  ))}
+                </ul>
+              )}
+              {preflight.warnings.length > 0 && (
+                <ul className="list-disc space-y-1 rounded-md border border-amber-700/50 bg-amber-950/30 p-2 pl-5 text-[11px] text-amber-300">
+                  {preflight.warnings.map((warning, index) => (
+                    <li key={index}>{warning}</li>
+                  ))}
+                </ul>
+              )}
+              {preflight.status === 'done' && preflight.errors.length === 0 && preflight.warnings.length === 0 && (
+                <p className="text-[11px] text-emerald-400">Pre-flight checks passed.</p>
+              )}
+            </>
           )}
         </section>
 
@@ -798,7 +1125,13 @@ export function ExportModal({
               disabled={!canExport}
               className="rounded-md bg-emerald-700 px-3 py-2 text-xs font-medium hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {running ? 'Compiling…' : 'Export .otf'}
+              {running
+                ? 'Compiling…'
+                : mode === 'static'
+                  ? 'Export .otf'
+                  : mode === 'family'
+                    ? 'Export Family (.otf)'
+                    : 'Export Variable Font'}
             </button>
             <button
               type="button"
@@ -846,9 +1179,9 @@ export function ExportModal({
               <p className="font-medium">
                 The output file is locked (EBUSY/EACCES). Illustrator or Font Viewer is probably holding it.
               </p>
-              {lastResult?.suggestions && lastResult.suggestions.length > 0 && (
+              {activeFailure?.suggestions && activeFailure.suggestions.length > 0 && (
                 <ul className="list-disc space-y-1 pl-5">
-                  {lastResult.suggestions.map((suggestion, index) => (
+                  {activeFailure.suggestions.map((suggestion, index) => (
                     <li key={index}>{suggestion}</li>
                   ))}
                 </ul>

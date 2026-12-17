@@ -31,6 +31,7 @@ export const nodeRawFs: RawFs = {
       return null;
     }
   },
+  realpath: (p) => fsp.realpath(p),
 };
 
 export function makeTempDir(prefix = 'scctlm-font-test-'): string {

@@ -150,6 +150,25 @@ export interface DrawGlyphResult {
   warnings: string[];
 }
 
+export interface HighlightMismatchRequest {
+  glyphName: string;
+  issues: string[];
+  contours: Array<{ contourIndex: number; points: Array<{ x: number; y: number }> }>;
+  unitsPerEm: number;
+  aiEmSize: number;
+}
+
+export interface HighlightMismatchResult {
+  glyphName: string;
+  layerName: string;
+  artboardName: string;
+  artboardIndex: number;
+  contourCount: number;
+  pointCount: number;
+  document: DocumentInfo | null;
+  warnings: string[];
+}
+
 export interface GuidesResult {
   guides: GuideLine[];
   created: string[];
@@ -346,6 +365,28 @@ export class CepClient {
   async importSelection(options: { maxUnits?: number } = {}): Promise<SelectionResult> {
     const res = await this.invoke<SelectionResult>('importSelection', { ...options });
     return res.data ?? { units: [], guides: [], warnings: [], selectionCount: 0, document: null };
+  }
+
+  /**
+   * Marks mismatched contours on the SCCTLM_Editing artboard. The payload travels
+   * through the IPC temp request JSON; evalScript receives only the 32-hex token.
+   */
+  async highlightMismatch(payload: HighlightMismatchRequest): Promise<HighlightMismatchResult> {
+    const res = await this.invoke<Omit<HighlightMismatchResult, 'document' | 'warnings'>>(
+      'highlightMismatch',
+      payload,
+      false,
+      'draw',
+    );
+    const data = res.data ?? {
+      glyphName: payload.glyphName,
+      layerName: 'SCCTLM_Mismatch',
+      artboardName: 'SCCTLM_Editing',
+      artboardIndex: -1,
+      contourCount: 0,
+      pointCount: 0,
+    };
+    return { ...data, document: res.document ?? null, warnings: res.warnings ?? [] };
   }
 
   /** Draws a glyph's resolved cubic outlines onto the dedicated SCCTLM_Editing artboard. */

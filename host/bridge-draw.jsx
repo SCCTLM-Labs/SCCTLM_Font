@@ -11,6 +11,7 @@
   var IPC_DIR_NAME = "scctlm-font-ipc";
   var GUIDES_LAYER_NAME = "SCCTLM_Guides";
   var EDIT_LAYER_NAME = "SCCTLM_Editing";
+  var MISMATCH_LAYER_NAME = "SCCTLM_Mismatch";
   var EDIT_ARTBOARD_NAME = "SCCTLM_Editing";
   var REQ_TOKEN = /^[a-f0-9]{32}$/;
   var REQ_NAME = /^[a-f0-9]{32}\.req\.json$/;
@@ -402,6 +403,72 @@
     };
   }
 
+  function highlightMismatch(doc, payload, warnings) {
+    var unitsPerEm = positiveNumber(payload.unitsPerEm, 1000);
+    var aiEmSize = positiveNumber(payload.aiEmSize, 1000);
+    var fontToAi = aiEmSize / unitsPerEm;
+    if (!isFinite(fontToAi) || fontToAi <= 0) throw new Error("Invalid em scale.");
+    var glyphName = typeof payload.glyphName === "string" && payload.glyphName.length > 0 ? payload.glyphName : "glyph";
+    if (glyphName.length > 200) glyphName = glyphName.substring(0, 200);
+    var rawContours = isArray(payload.contours) ? payload.contours : [];
+    if (rawContours.length > MAX_CONTOURS) {
+      throw new Error("Mismatch highlight has " + rawContours.length + " contours (limit " + MAX_CONTOURS + ").");
+    }
+    var artboard = ensureEditingArtboard(doc, aiEmSize);
+    var rect = artboard.rect;
+    var originX = rect[0] + (rect[2] - rect[0]) * 0.15;
+    var baselineY = rect[3] + (rect[1] - rect[3]) * 0.25;
+    var layer = ensureLayer(doc, MISMATCH_LAYER_NAME);
+    while (layer.pageItems.length > 0) {
+      layer.pageItems[0].remove();
+    }
+    var totalPoints = 0;
+    var drawn = 0;
+    for (var c = 0; c < rawContours.length; c++) {
+      var contour = rawContours[c];
+      if (!contour || typeof contour !== "object" || !isArray(contour.points)) continue;
+      if (contour.points.length < 2) continue;
+      totalPoints += contour.points.length;
+      if (totalPoints > MAX_TOTAL_POINTS) throw new Error("Mismatch highlight exceeds " + MAX_TOTAL_POINTS + " points.");
+      var anchors = [];
+      for (var j = 0; j < contour.points.length; j++) {
+        var pt = contour.points[j];
+        var x = Number(pt && pt.x);
+        var y = Number(pt && pt.y);
+        if (!isFinite(x) || !isFinite(y)) throw new Error("Mismatch contour " + c + " point " + j + " has non-finite coordinates.");
+        anchors.push([originX + x * fontToAi, baselineY + y * fontToAi]);
+      }
+      var path = layer.pathItems.add();
+      path.setEntirePath(anchors);
+      path.closed = true;
+      path.filled = false;
+      path.stroked = true;
+      try {
+        if (typeof RGBColor !== "undefined") {
+          var color = new RGBColor();
+          color.red = 230;
+          color.green = 40;
+          color.blue = 40;
+          path.strokeColor = color;
+        }
+        path.strokeWidth = Math.max(1, aiEmSize * 0.006);
+      } catch (ignoreStyle) {}
+      path.name = glyphName + " mismatch contour " + (c + 1);
+      drawn++;
+    }
+    if (rawContours.length === 0 && warnings.length < 50) {
+      warnings.push("No contours were supplied for mismatch highlighting.");
+    }
+    return {
+      glyphName: glyphName,
+      layerName: MISMATCH_LAYER_NAME,
+      artboardName: EDIT_ARTBOARD_NAME,
+      artboardIndex: artboard.index,
+      contourCount: drawn,
+      pointCount: totalPoints
+    };
+  }
+
   function okResponse(action, data, docInfo, warnings) {
     return { ok: true, action: action, document: docInfo, data: data, warnings: warnings || [] };
   }
@@ -415,7 +482,7 @@
       return errorResponse("", "INVALID_REQUEST", "Unsupported protocol or malformed request.");
     }
     var action = String(req.action || "drawGlyph");
-    if (action !== "drawGlyph") {
+    if (action !== "drawGlyph" && action !== "highlightMismatch") {
       return errorResponse(action, "UNKNOWN_ACTION", 'Unknown draw bridge action "' + action + '".', null);
     }
     var doc = app.documents.length > 0 ? app.activeDocument : null;
@@ -428,12 +495,23 @@
     }
 
     var payload = req.payload && typeof req.payload === "object" ? req.payload : {};
+    var warnings = [];
+    if (action === "highlightMismatch") {
+      try {
+        var highlightData = withDocumentCoordinates(function () {
+          return highlightMismatch(doc, payload, warnings);
+        });
+        return okResponse(action, highlightData, docInfo, warnings);
+      } catch (errHighlight) {
+        var highlightMessage = errHighlight && errHighlight.message ? String(errHighlight.message) : String(errHighlight);
+        return errorResponse(action, "DRAW_FAILED", highlightMessage, docInfo);
+      }
+    }
     var glyph = payload.glyph && typeof payload.glyph === "object" ? payload.glyph : null;
     if (!glyph) return errorResponse(action, "INVALID_PAYLOAD", "Missing glyph payload.", docInfo);
     var glyphName = String(typeof glyph.name === "string" && glyph.name.length > 0 ? glyph.name : "glyph");
     if (glyphName.length > 200) glyphName = glyphName.substring(0, 200);
 
-    var warnings = [];
     try {
       var data = withDocumentCoordinates(function () {
         return drawGlyph(doc, payload, glyph, glyphName, warnings);

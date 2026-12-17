@@ -75,6 +75,15 @@ Restart Illustrator, then open **Window > Extensions > SCCTLM Font**. Because th
 4. **Dev Test Build** toggles an auto-incrementing family suffix (e.g. `MyFont Dev 001`) and optionally targets a **Document Fonts** folder. Use it to bypass Windows font locks (`EBUSY`/`EACCES`) and Illustrator's `AdobeFnt*.lst` cache while iterating kerning. If an export hits a lock, the modal offers **Export as Dev Test Build** and **Use New File Name**.
 5. After a successful export use **Open Output Folder** (`explorer.exe /select, <path>` or `/usr/bin/open -R`) and **Preview in Font Viewer** (`fontview.exe` or `/usr/bin/open -a "Font Book"`).
 
+## Phase 5 panel usage
+
+1. **Masters & variable axes:** define DesignSpace v5 axes (default `wght` 100–900 default 400; optional `wdth`, `slnt`, or a custom 4-letter axis), edit named masters/instances, switch the active master, or **Clone active master** (glyphs, groups and kerning are copied as a starting point).
+2. **Point compatibility:** every glyph is compared across masters for contour count, point count, segment types, contour order, CFF winding (CCW outer / CW inner), start-point alignment, anchors/components, mixed component-vs-outline masters, and `groups.plist` kerning group parity.
+3. **Auto-Fixer (Undo-backed):** captures a pre-flight snapshot before changing any `.glif`, normalizes winding, reorders contours by containment hierarchy (outer before counter, then bounding-box proximity — safe for `O`, `0`, `Ộ`, `Ớ`), and rotates start points only across segment-type-compatible indices. One-click helpers offer **Promote line → cubic** (1/3–2/3 handles), **Decompose in all masters**, **Harmonize groups**, **Undo fix**/**Redo**, and **Highlight in AI** (temp-file JSON handoff to `host/bridge-draw.jsx`; never `evalScript` string interpolation).
+4. **Realtime variable preview:** with 2+ masters, the proofing canvas shows axis sliders, named instance presets, and a **Play / bounce** animation interpolating outlines, anchors, `<lib> com.scctlm.componentDeltas`, sidebearings/advance widths and kerning in JS.
+5. **Save/Load project:** writes `font.designspace` and `masters/<Style>.ufo` folders inside the project workspace, with strict path containment and DTD-disabled XML parsing.
+6. **Family & variable export:** the Export modal now has tabs for **Static `.otf` (Single Master)**, **Static `.otf` Family (all instances)**, and **Variable Font** (`.ttf` `gvar` default + optional `.otf` `CFF2`, 180s timeout). `compile-family` instantiates every named instance via `ufoProcessor` + `fontMath` and compiles true Static CFF v1 `.otf` files via `ufo2ft.compileOTF()`. `compile-variable` auto-synthesizes a missing default master (e.g. `Regular 400` from Light 300 + Bold 700), computes Vietnamese-safe `OS/2.usWinAscent`/`usWinDescent` across all masters, and emits `fvar`, `STAT`, `gvar`/`CFF2`, and `HVAR`.
+
 ## Scripts
 
 | Script | Purpose |
@@ -83,7 +92,7 @@ Restart Illustrator, then open **Window > Extensions > SCCTLM Font**. Because th
 | `npm run build` | `tsc --noEmit` + Vite production build to `dist/` (copies `CSXS/`, `host/`, `icons/` and `bin/` if the sidecar is built) |
 | `npm test` | Vitest unit suite (filename mangling, coordinate transform, UFO store, CEP client, JSX JSON polyfill, 134 Vietnamese presets, diacritic composition/deltas, batch assignment, bridge draw, compiler runner lock/timeout/lock-recovery, safe OS actions) |
 | `compiler/build-exe.ps1` / `compiler/build-mac.sh` | `uv sync --frozen` + `pip-audit` + PyInstaller `--onedir --noupx` producing `bin/compiler/scctlm-font-compiler[.exe]` |
-| `pytest` in `compiler/` | Python compiler tests: Vietnamese `.otf` compile (134 codepoints, GPOS kern/mark/mkmk, GSUB ccmp, `usWinAscent`), component-cycle/path-traversal/XXE rejection, dev suffix isolation |
+| `pytest` in `compiler/` | Python compiler tests: Vietnamese `.otf` compile (134 codepoints, GPOS kern/mark/mkmk, GSUB ccmp, `usWinAscent`), component-cycle/path-traversal/XXE rejection, dev suffix isolation, 2-master default-master synthesis, Static CFF v1 family instances, Variable `.ttf`/`CFF2` tables |
 | `npm run install:win` / `uninstall:win` | Windows dev junction + `PlayerDebugMode` |
 | `npm run install:mac` / `uninstall:mac` | macOS dev symlink + `PlayerDebugMode` |
 
@@ -96,11 +105,11 @@ Restart Illustrator, then open **Window > Extensions > SCCTLM Font**. Because th
 | `host/bridge.jsx` | ES3 ExtendScript bridge (`SCCTLMFontBridge`) |
 | `host/bridge-draw.jsx` | ES3 sync-back bridge (`SCCTLMFontDrawBridge`) drawing to `SCCTLM_Editing` |
 | `host/json2.jsx` | ES3 JSON stringify + recursive-descent parser (no eval) |
-| `src/core/` | UFO v3 filename mangling, coordinate transform, strict plist/XML, UFO store, diacritic composer, batch assign |
+| `src/core/` | UFO v3 filename mangling, coordinate transform, strict plist/XML, UFO store, diacritic composer, batch assign, DesignSpace v5 store, compatibility checker/Auto-Fixer, variable interpolator |
 | `src/data/` | Unicode categories, 134 Vietnamese NFC presets, combining mark specs |
 | `src/bridge/` | CEP single-flight client, scoped Node filesystem adapter, compiler sidecar runner, safe OS actions |
-| `src/ui/` | Outline preview, numeric SVG path data, Unicode grid, anchor/diacritic editor, Export Modal |
-| `compiler/` | Python 3.11+ sidecar (`cli.py`, `preflight.py`, `vietnamese_features.py`), pinned `pyproject.toml`/`uv.lock`, packaging scripts and pytest suite |
+| `src/ui/` | Outline preview, numeric SVG path data, Unicode grid, anchor/diacritic editor, Masters Manager, Variable Preview Bar, Export Modal |
+| `compiler/` | Python 3.11+ sidecar (`cli.py`, `preflight.py`, `vietnamese_features.py`, `var_compile.py`), pinned `pyproject.toml`/`uv.lock`, packaging scripts and pytest suite |
 | `scripts/` | Dev install/uninstall scripts for Windows (`.ps1`) and macOS (`.sh`) |
 | `tests/` | Vitest suites |
 

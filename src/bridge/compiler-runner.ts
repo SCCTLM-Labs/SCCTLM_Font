@@ -72,6 +72,109 @@ export interface CompileOtfResult {
   raw?: unknown;
 }
 
+export interface CompileFamilyRequest {
+  designSpacePath: string;
+  outDir: string;
+  projectRoot?: string;
+  devFamilySuffix?: string;
+  familyName?: string;
+  version?: string;
+  designer?: string;
+  copyright?: string;
+  unitsPerEm?: number;
+  ascender?: number;
+  descender?: number;
+  subroutinize?: boolean;
+  timeoutMs?: number;
+}
+
+export interface CompileFamilyOutput {
+  instanceName: string;
+  familyName: string;
+  styleName: string;
+  outputPath: string;
+  glyphCount?: number;
+  ccmpRuleCount?: number;
+  usWinAscent?: number;
+  usWinDescent?: number;
+  tables?: string[];
+}
+
+export interface CompileFamilyResult {
+  ok: boolean;
+  command: 'compile-family';
+  designspacePath?: string;
+  outDir?: string;
+  synthesizedDefault?: boolean;
+  outputs: CompileFamilyOutput[];
+  instanceCount?: number;
+  usWinAscent?: number;
+  usWinDescent?: number;
+  warnings: string[];
+  errors: string[];
+  code?: CompilerErrorCode;
+  message?: string;
+  outputLocked?: boolean;
+  suggestions?: string[];
+  durationMs?: number;
+  sidecarPath?: string;
+  raw?: unknown;
+}
+
+export interface CompileVariableRequest {
+  designSpacePath: string;
+  outPath: string;
+  cff2OutPath?: string;
+  projectRoot?: string;
+  devFamilySuffix?: string;
+  familyName?: string;
+  version?: string;
+  designer?: string;
+  copyright?: string;
+  unitsPerEm?: number;
+  ascender?: number;
+  descender?: number;
+  timeoutMs?: number;
+}
+
+export interface VariableAxisSummary {
+  tag: string;
+  minValue: number;
+  defaultValue: number;
+  maxValue: number;
+}
+
+export interface VariableInstanceSummary {
+  name: string;
+  coordinates: Record<string, number>;
+}
+
+export interface CompileVariableResult {
+  ok: boolean;
+  command: 'compile-variable';
+  outputPath?: string;
+  cff2OutputPath?: string;
+  synthesizedDefault?: boolean;
+  tables?: string[];
+  fvarAxes?: VariableAxisSummary[];
+  instances?: VariableInstanceSummary[];
+  usWinAscent?: number;
+  usWinDescent?: number;
+  hasGvar?: boolean;
+  hasCFF2?: boolean;
+  hasSTAT?: boolean;
+  hasHVAR?: boolean;
+  warnings: string[];
+  errors: string[];
+  code?: CompilerErrorCode;
+  message?: string;
+  outputLocked?: boolean;
+  suggestions?: string[];
+  durationMs?: number;
+  sidecarPath?: string;
+  raw?: unknown;
+}
+
 export interface ValidateUfoRequest {
   ufoPath: string;
   projectRoot?: string;
@@ -146,15 +249,26 @@ export interface CompilerRunnerDeps {
   timeoutMs?: number;
 }
 
+type AnyCompilerCommand = 'compile-otf' | 'compile-family' | 'compile-variable' | 'validate-ufo';
+type AnyCompilerResult =
+  | CompileOtfResult
+  | CompileFamilyResult
+  | CompileVariableResult
+  | ValidateUfoResult;
+
 export interface CompilerRunner {
   readonly sidecarPath: string;
   readonly platform: CompilerPlatform;
   compileOtf(request: CompileOtfRequest): Promise<CompileOtfResult>;
+  compileFamily(request: CompileFamilyRequest): Promise<CompileFamilyResult>;
+  compileVariable(request: CompileVariableRequest): Promise<CompileVariableResult>;
   validateUfo(request: ValidateUfoRequest): Promise<ValidateUfoResult>;
   isCompiling(): boolean;
 }
 
 export const DEFAULT_COMPILE_TIMEOUT_MS = 30000;
+export const DEFAULT_FAMILY_TIMEOUT_MS = 180000;
+export const DEFAULT_VARIABLE_TIMEOUT_MS = 180000;
 const MAX_METADATA_ARG_LENGTH = 512;
 
 export class CompilerInputError extends Error {
@@ -237,6 +351,26 @@ export function validateCompilerPath(
     }
   }
   return raw;
+}
+
+/** Validates an absolute local directory path (trailing separators trimmed). */
+export function validateCompilerDirectoryPath(
+  raw: unknown,
+  label: string,
+  options: { platform: CompilerPlatform },
+): string {
+  if (typeof raw !== 'string') {
+    throw new CompilerInputError('INVALID_ARGUMENTS', `${label} is required`);
+  }
+  if (raw.includes('\0')) {
+    throw new CompilerInputError('INVALID_ARGUMENTS', `${label} contains a NUL byte`);
+  }
+  const trimmed = raw.replace(/[\\/]+$/, '');
+  const driveRoot = options.platform === 'win32' ? /^[A-Za-z]:$/ : /^$/;
+  if (trimmed.length === 0 || driveRoot.test(trimmed)) {
+    throw new CompilerInputError('INVALID_ARGUMENTS', `${label} must be a subdirectory path, not a drive root`);
+  }
+  return validateCompilerPath(trimmed, label, { platform: options.platform });
 }
 
 function validateMetadataString(value: unknown, label: string, maxLength = MAX_METADATA_ARG_LENGTH): string {
@@ -347,6 +481,9 @@ interface SidecarErrorPayload {
 interface SidecarPayload {
   ok?: boolean;
   outputPath?: string;
+  cff2OutputPath?: string;
+  designspacePath?: string;
+  outDir?: string;
   familyName?: string;
   styleName?: string;
   glyphCount?: number;
@@ -359,6 +496,16 @@ interface SidecarPayload {
   usWinDescent?: number;
   typoAscender?: number;
   typoDescender?: number;
+  synthesizedDefault?: boolean;
+  tables?: string[];
+  outputs?: CompileFamilyOutput[];
+  fvarAxes?: VariableAxisSummary[];
+  instances?: VariableInstanceSummary[];
+  instanceCount?: number;
+  hasGvar?: boolean;
+  hasCFF2?: boolean;
+  hasSTAT?: boolean;
+  hasHVAR?: boolean;
   durationMs?: number;
   warnings: string[];
   errors: string[];
@@ -377,6 +524,75 @@ function parseSidecarPayload(raw: unknown): SidecarPayload | null {
     if (!Array.isArray(value)) return [];
     return value.filter((item): item is string => typeof item === 'string');
   };
+  const readBool = (key: string): boolean | undefined => (typeof obj[key] === 'boolean' ? obj[key] : undefined);
+  const readStringArrayValue = (key: string): string[] | undefined => {
+    const value = obj[key];
+    if (!Array.isArray(value)) return undefined;
+    return value.filter((item): item is string => typeof item === 'string');
+  };
+  const rawOutputs = obj.outputs;
+  const outputs: CompileFamilyOutput[] | undefined = Array.isArray(rawOutputs)
+    ? rawOutputs
+        .map((item): CompileFamilyOutput | null => {
+          if (typeof item !== 'object' || item === null || Array.isArray(item)) return null;
+          const entry = item as { [key: string]: unknown };
+          if (typeof entry.outputPath !== 'string') return null;
+          return {
+            instanceName: typeof entry.instanceName === 'string' ? entry.instanceName : '',
+            familyName: typeof entry.familyName === 'string' ? entry.familyName : '',
+            styleName: typeof entry.styleName === 'string' ? entry.styleName : '',
+            outputPath: entry.outputPath,
+            glyphCount: typeof entry.glyphCount === 'number' ? entry.glyphCount : undefined,
+            ccmpRuleCount: typeof entry.ccmpRuleCount === 'number' ? entry.ccmpRuleCount : undefined,
+            usWinAscent: typeof entry.usWinAscent === 'number' ? entry.usWinAscent : undefined,
+            usWinDescent: typeof entry.usWinDescent === 'number' ? entry.usWinDescent : undefined,
+            tables: Array.isArray(entry.tables)
+              ? entry.tables.filter((tag): tag is string => typeof tag === 'string')
+              : undefined,
+          };
+        })
+        .filter((item): item is CompileFamilyOutput => item !== null)
+    : undefined;
+  const rawAxes = obj.fvarAxes;
+  const fvarAxes: VariableAxisSummary[] | undefined = Array.isArray(rawAxes)
+    ? rawAxes
+        .map((item): VariableAxisSummary | null => {
+          if (typeof item !== 'object' || item === null || Array.isArray(item)) return null;
+          const entry = item as { [key: string]: unknown };
+          if (
+            typeof entry.tag !== 'string' ||
+            typeof entry.minValue !== 'number' ||
+            typeof entry.defaultValue !== 'number' ||
+            typeof entry.maxValue !== 'number'
+          ) {
+            return null;
+          }
+          return {
+            tag: entry.tag,
+            minValue: entry.minValue,
+            defaultValue: entry.defaultValue,
+            maxValue: entry.maxValue,
+          };
+        })
+        .filter((item): item is VariableAxisSummary => item !== null)
+    : undefined;
+  const rawInstances = obj.instances;
+  const instances: VariableInstanceSummary[] | undefined = Array.isArray(rawInstances)
+    ? rawInstances
+        .map((item): VariableInstanceSummary | null => {
+          if (typeof item !== 'object' || item === null || Array.isArray(item)) return null;
+          const entry = item as { [key: string]: unknown };
+          if (typeof entry.name !== 'string') return null;
+          const coordinates: Record<string, number> = {};
+          if (typeof entry.coordinates === 'object' && entry.coordinates !== null && !Array.isArray(entry.coordinates)) {
+            for (const [key, value] of Object.entries(entry.coordinates as { [key: string]: unknown })) {
+              if (typeof value === 'number' && Number.isFinite(value)) coordinates[key] = value;
+            }
+          }
+          return { name: entry.name, coordinates };
+        })
+        .filter((item): item is VariableInstanceSummary => item !== null)
+    : undefined;
   let error: SidecarErrorPayload | undefined;
   if (typeof obj.error === 'object' && obj.error !== null && !Array.isArray(obj.error)) {
     const errObj = obj.error as { [key: string]: unknown };
@@ -392,6 +608,9 @@ function parseSidecarPayload(raw: unknown): SidecarPayload | null {
   return {
     ok: typeof obj.ok === 'boolean' ? obj.ok : undefined,
     outputPath: readString('outputPath'),
+    cff2OutputPath: readString('cff2OutputPath'),
+    designspacePath: readString('designspacePath'),
+    outDir: readString('outDir'),
     familyName: readString('familyName'),
     styleName: readString('styleName'),
     glyphCount: readNumber('glyphCount'),
@@ -404,6 +623,16 @@ function parseSidecarPayload(raw: unknown): SidecarPayload | null {
     usWinDescent: readNumber('usWinDescent'),
     typoAscender: readNumber('typoAscender'),
     typoDescender: readNumber('typoDescender'),
+    synthesizedDefault: typeof obj.synthesizedDefault === 'boolean' ? obj.synthesizedDefault : undefined,
+    tables: readStringArrayValue('tables'),
+    outputs,
+    fvarAxes,
+    instances,
+    instanceCount: readNumber('instanceCount'),
+    hasGvar: readBool('hasGvar'),
+    hasCFF2: readBool('hasCFF2'),
+    hasSTAT: readBool('hasSTAT'),
+    hasHVAR: readBool('hasHVAR'),
     durationMs: readNumber('durationMs'),
     warnings: readStringArray('warnings'),
     errors: readStringArray('errors'),
@@ -584,9 +813,9 @@ function resolveDeps(deps: CompilerRunnerDeps): ResolvedDeps {
 export function createCompilerRunner(deps: CompilerRunnerDeps = {}): CompilerRunner {
   const resolved = resolveDeps(deps);
   const sidecarPath = resolveCompilerPath(resolved.extensionRoot, resolved.platform, resolved.join);
-  let activeCompile: Promise<CompileOtfResult> | null = null;
+  let activeCompile: Promise<AnyCompilerResult> | null = null;
 
-  function lockedResult<T extends CompileOtfResult | ValidateUfoResult>(
+  function lockedResult<T extends AnyCompilerResult>(
     base: T,
     lockCode: 'EBUSY' | 'EACCES',
     message: string,
@@ -606,10 +835,10 @@ export function createCompilerRunner(deps: CompilerRunnerDeps = {}): CompilerRun
   }
 
   function mapSidecarFailure(
-    command: 'compile-otf' | 'validate-ufo',
+    command: AnyCompilerCommand,
     outcome: RawExecOutcome,
     payload: SidecarPayload | null,
-  ): CompileOtfResult | ValidateUfoResult {
+  ): AnyCompilerResult {
     const base = {
       ok: false,
       command,
@@ -635,7 +864,7 @@ export function createCompilerRunner(deps: CompilerRunnerDeps = {}): CompilerRun
         {
           ...base,
           errors: base.errors.length > 0 ? base.errors : [rawMessage ?? 'Output file is locked'],
-        } as CompileOtfResult | ValidateUfoResult,
+        } as AnyCompilerResult,
         lockCode,
         rawMessage ??
           'The output font file is locked (EBUSY/EACCES). Enable Dev Test Build, use a new file name, or close applications holding the font.',
@@ -647,7 +876,7 @@ export function createCompilerRunner(deps: CompilerRunnerDeps = {}): CompilerRun
         code: normalizeSidecarCode(rawCode),
         message: rawMessage ?? 'Compiler reported an error',
         errors: base.errors.length > 0 ? base.errors : [rawMessage ?? 'Compiler reported an error'],
-      } as CompileOtfResult | ValidateUfoResult;
+      } as AnyCompilerResult;
     }
     if (outcome.exitError) {
       const code = errorCode(outcome.exitError);
@@ -657,7 +886,7 @@ export function createCompilerRunner(deps: CompilerRunnerDeps = {}): CompilerRun
           code: 'SIDECAR_NOT_FOUND',
           message: `Compiler sidecar not found at ${sidecarPath}. Build it with compiler/build-exe.ps1 (Windows) or compiler/build-mac.sh (macOS).`,
           errors: [errorMessage(outcome.exitError) || 'ENOENT'],
-        } as CompileOtfResult | ValidateUfoResult;
+        } as AnyCompilerResult;
       }
       const detail =
         errorMessage(outcome.exitError) || outcome.stderr.trim() || `exit code ${code || 'unknown'}`;
@@ -666,18 +895,18 @@ export function createCompilerRunner(deps: CompilerRunnerDeps = {}): CompilerRun
         code: 'COMPILE_FAILED',
         message: `Compiler sidecar failed: ${detail}`,
         errors: [detail],
-      } as CompileOtfResult | ValidateUfoResult;
+      } as AnyCompilerResult;
     }
     return {
       ...base,
       code: 'INVALID_RESULT',
       message: `Compiler sidecar did not return valid JSON${outcome.resultParseError ? `: ${outcome.resultParseError}` : ''}`,
       errors: [outcome.resultParseError || 'Missing --result-json output'],
-    } as CompileOtfResult | ValidateUfoResult;
+    } as AnyCompilerResult;
   }
 
   async function executeSidecar(
-    command: 'compile-otf' | 'validate-ufo',
+    command: AnyCompilerCommand,
     args: string[],
     timeoutMs: number,
   ): Promise<RawExecOutcome> {
@@ -824,15 +1053,25 @@ export function createCompilerRunner(deps: CompilerRunnerDeps = {}): CompilerRun
     outcome: RawExecOutcome,
   ): CompileOtfResult;
   function timeoutResult(
+    command: 'compile-family',
+    timeoutMs: number,
+    outcome: RawExecOutcome,
+  ): CompileFamilyResult;
+  function timeoutResult(
+    command: 'compile-variable',
+    timeoutMs: number,
+    outcome: RawExecOutcome,
+  ): CompileVariableResult;
+  function timeoutResult(
     command: 'validate-ufo',
     timeoutMs: number,
     outcome: RawExecOutcome,
   ): ValidateUfoResult;
   function timeoutResult(
-    command: 'compile-otf' | 'validate-ufo',
+    command: AnyCompilerCommand,
     timeoutMs: number,
     outcome: RawExecOutcome,
-  ): CompileOtfResult | ValidateUfoResult {
+  ): AnyCompilerResult {
     return {
       ok: false,
       command,
@@ -843,15 +1082,17 @@ export function createCompilerRunner(deps: CompilerRunnerDeps = {}): CompilerRun
       durationMs: outcome.durationMs,
       sidecarPath,
       raw: outcome.rawResult,
-    };
+    } as AnyCompilerResult;
   }
 
   function spawnFailure(command: 'compile-otf', outcome: RawExecOutcome): CompileOtfResult;
+  function spawnFailure(command: 'compile-family', outcome: RawExecOutcome): CompileFamilyResult;
+  function spawnFailure(command: 'compile-variable', outcome: RawExecOutcome): CompileVariableResult;
   function spawnFailure(command: 'validate-ufo', outcome: RawExecOutcome): ValidateUfoResult;
   function spawnFailure(
-    command: 'compile-otf' | 'validate-ufo',
+    command: AnyCompilerCommand,
     outcome: RawExecOutcome,
-  ): CompileOtfResult | ValidateUfoResult {
+  ): AnyCompilerResult {
     const missing = outcome.resultParseError === 'ENOENT';
     const message = missing
       ? `Compiler sidecar not found at ${sidecarPath}. Build it with compiler/build-exe.ps1 (Windows) or compiler/build-mac.sh (macOS).`
@@ -865,16 +1106,22 @@ export function createCompilerRunner(deps: CompilerRunnerDeps = {}): CompilerRun
       errors: [message],
       durationMs: outcome.durationMs,
       sidecarPath,
-    };
+    } as AnyCompilerResult;
   }
 
-  function buildCompileArgs(request: CompileOtfRequest): string[] {
-    const ufoPath = validateCompilerPath(request.ufoPath, 'ufoPath', { platform: resolved.platform });
-    const outPath = validateCompilerPath(request.outPath, 'outPath', {
-      platform: resolved.platform,
-      extension: '.otf',
-    });
-    const args = ['--ufo', ufoPath, '--out', outPath];
+  interface MetadataRequestFields {
+    devFamilySuffix?: string;
+    familyName?: string;
+    styleName?: string;
+    version?: string;
+    designer?: string;
+    copyright?: string;
+    unitsPerEm?: number;
+    ascender?: number;
+    descender?: number;
+  }
+
+  function appendMetadataArgs(args: string[], request: MetadataRequestFields): void {
     if (request.devFamilySuffix !== undefined) {
       const suffix = validateMetadataString(request.devFamilySuffix, 'devFamilySuffix', 64).trim();
       if (!suffix) {
@@ -910,9 +1157,66 @@ export function createCompilerRunner(deps: CompilerRunnerDeps = {}): CompilerRun
     if (request.descender !== undefined) {
       args.push('--descender', String(validateFiniteNumber(request.descender, 'descender')));
     }
-    if (request.subroutinize) {
-      args.push('--subroutinize');
+  }
+
+  function buildCompileArgs(request: CompileOtfRequest): string[] {
+    const ufoPath = validateCompilerPath(request.ufoPath, 'ufoPath', { platform: resolved.platform });
+    const outPath = validateCompilerPath(request.outPath, 'outPath', {
+      platform: resolved.platform,
+      extension: '.otf',
+    });
+    const args = ['--ufo', ufoPath, '--out', outPath];
+    appendMetadataArgs(args, request);
+    if (request.subroutinize) args.push('--subroutinize');
+    return args;
+  }
+
+  function buildFamilyArgs(request: CompileFamilyRequest): string[] {
+    const designSpacePath = validateCompilerPath(request.designSpacePath, 'designSpacePath', {
+      platform: resolved.platform,
+      extension: '.designspace',
+    });
+    const outDir = validateCompilerDirectoryPath(request.outDir, 'outDir', {
+      platform: resolved.platform,
+    });
+    const args = ['--designspace', designSpacePath, '--out-dir', outDir];
+    if (request.projectRoot !== undefined) {
+      args.push(
+        '--project-root',
+        validateCompilerDirectoryPath(request.projectRoot, 'projectRoot', { platform: resolved.platform }),
+      );
     }
+    appendMetadataArgs(args, request);
+    if (request.subroutinize) args.push('--subroutinize');
+    return args;
+  }
+
+  function buildVariableArgs(request: CompileVariableRequest): string[] {
+    const designSpacePath = validateCompilerPath(request.designSpacePath, 'designSpacePath', {
+      platform: resolved.platform,
+      extension: '.designspace',
+    });
+    const outPath = validateCompilerPath(request.outPath, 'outPath', {
+      platform: resolved.platform,
+      extension: '.ttf',
+    });
+    const args = ['--designspace', designSpacePath, '--out', outPath];
+    if (request.cff2OutPath !== undefined) {
+      args.push(
+        '--cff2-out',
+        validateCompilerPath(request.cff2OutPath, 'cff2OutPath', {
+          platform: resolved.platform,
+          extension: '.otf',
+        }),
+      );
+    }
+    if (request.projectRoot !== undefined) {
+      args.push(
+        '--project-root',
+        validateCompilerDirectoryPath(request.projectRoot, 'projectRoot', { platform: resolved.platform }),
+      );
+    }
+    appendMetadataArgs(args, request);
     return args;
   }
 
@@ -1015,6 +1319,134 @@ export function createCompilerRunner(deps: CompilerRunnerDeps = {}): CompilerRun
     };
   }
 
+  function mapFamilyOutcome(outcome: RawExecOutcome, timeoutMs: number): CompileFamilyResult {
+    if (outcome.timedOut) return timeoutResult('compile-family', timeoutMs, outcome);
+    if (outcome.spawnError) return spawnFailure('compile-family', outcome);
+
+    const payload = parseSidecarPayload(outcome.rawResult);
+    if (!payload) {
+      if (!outcome.exitError) {
+        return {
+          ok: false,
+          command: 'compile-family',
+          code: 'INVALID_RESULT',
+          message: `Compiler sidecar did not return valid JSON: ${outcome.resultParseError || 'missing result file'}`,
+          warnings: [],
+          errors: [outcome.resultParseError || 'Missing --result-json output'],
+          outputs: [],
+          durationMs: outcome.durationMs,
+          sidecarPath,
+        };
+      }
+      return mapSidecarFailure('compile-family', outcome, null) as CompileFamilyResult;
+    }
+    if (payload.ok === true) {
+      const outputs = payload.outputs ?? [];
+      const result: CompileFamilyResult = {
+        ok: true,
+        command: 'compile-family',
+        designspacePath: payload.designspacePath,
+        outDir: payload.outDir,
+        synthesizedDefault: payload.synthesizedDefault,
+        outputs,
+        instanceCount: payload.instanceCount ?? outputs.length,
+        warnings: payload.warnings,
+        errors: payload.errors,
+        usWinAscent: payload.usWinAscent,
+        usWinDescent: payload.usWinDescent,
+        durationMs: payload.durationMs ?? outcome.durationMs,
+        sidecarPath,
+        raw: outcome.rawResult,
+      };
+      if (outputs.length === 0) {
+        return {
+          ...result,
+          ok: false,
+          code: 'INVALID_RESULT',
+          message: 'Compiler reported success without any compiled family outputs.',
+          errors: ['Missing outputs in compiler result JSON'],
+        };
+      }
+      return result;
+    }
+    return mapSidecarFailure('compile-family', outcome, payload) as CompileFamilyResult;
+  }
+
+  function mapVariableOutcome(outcome: RawExecOutcome, timeoutMs: number): CompileVariableResult {
+    if (outcome.timedOut) return timeoutResult('compile-variable', timeoutMs, outcome);
+    if (outcome.spawnError) return spawnFailure('compile-variable', outcome);
+
+    const payload = parseSidecarPayload(outcome.rawResult);
+    if (!payload) {
+      if (!outcome.exitError) {
+        return {
+          ok: false,
+          command: 'compile-variable',
+          code: 'INVALID_RESULT',
+          message: `Compiler sidecar did not return valid JSON: ${outcome.resultParseError || 'missing result file'}`,
+          warnings: [],
+          errors: [outcome.resultParseError || 'Missing --result-json output'],
+          durationMs: outcome.durationMs,
+          sidecarPath,
+        };
+      }
+      return mapSidecarFailure('compile-variable', outcome, null) as CompileVariableResult;
+    }
+    if (payload.ok === true) {
+      const result: CompileVariableResult = {
+        ok: true,
+        command: 'compile-variable',
+        outputPath: payload.outputPath,
+        cff2OutputPath: payload.cff2OutputPath,
+        synthesizedDefault: payload.synthesizedDefault,
+        tables: payload.tables,
+        fvarAxes: payload.fvarAxes,
+        instances: payload.instances,
+        usWinAscent: payload.usWinAscent,
+        usWinDescent: payload.usWinDescent,
+        hasGvar: payload.hasGvar,
+        hasCFF2: payload.hasCFF2,
+        hasSTAT: payload.hasSTAT,
+        hasHVAR: payload.hasHVAR,
+        warnings: payload.warnings,
+        errors: payload.errors,
+        durationMs: payload.durationMs ?? outcome.durationMs,
+        sidecarPath,
+        raw: outcome.rawResult,
+      };
+      if (!result.outputPath) {
+        return {
+          ...result,
+          ok: false,
+          code: 'INVALID_RESULT',
+          message: 'Compiler reported success without an outputPath.',
+          errors: ['Missing outputPath in compiler result JSON'],
+        };
+      }
+      return result;
+    }
+    return mapSidecarFailure('compile-variable', outcome, payload) as CompileVariableResult;
+  }
+
+  function invocationFailure<T extends AnyCompilerResult>(
+    command: AnyCompilerCommand,
+    err: unknown,
+    base: Partial<T>,
+  ): T {
+    const code = err instanceof CompilerInputError ? err.code : 'INVALID_ARGUMENTS';
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      ...base,
+      ok: false,
+      command,
+      code,
+      message,
+      warnings: [],
+      errors: [message],
+      sidecarPath,
+    } as unknown as T;
+  }
+
   return {
     sidecarPath,
     platform: resolved.platform,
@@ -1066,6 +1498,77 @@ export function createCompilerRunner(deps: CompilerRunnerDeps = {}): CompilerRun
         }
         const outcome = await executeSidecar('compile-otf', args, timeoutMs);
         return mapCompileOutcome(outcome, timeoutMs);
+      })();
+      activeCompile = task;
+      try {
+        return await task;
+      } finally {
+        if (activeCompile === task) activeCompile = null;
+      }
+    },
+    async compileFamily(request: CompileFamilyRequest): Promise<CompileFamilyResult> {
+      if (activeCompile) {
+        return {
+          ok: false,
+          command: 'compile-family',
+          code: 'COMPILE_IN_PROGRESS',
+          message: 'A font compilation is already running. Wait for it to finish before starting another.',
+          warnings: [],
+          errors: ['Compile already in progress'],
+          outputs: [],
+          sidecarPath,
+        };
+      }
+      const task = (async (): Promise<CompileFamilyResult> => {
+        const timeoutMs =
+          typeof request.timeoutMs === 'number' && Number.isFinite(request.timeoutMs) && request.timeoutMs > 0
+            ? request.timeoutMs
+            : deps.timeoutMs !== undefined
+              ? resolved.timeoutMs
+              : DEFAULT_FAMILY_TIMEOUT_MS;
+        let args: string[];
+        try {
+          args = buildFamilyArgs(request);
+        } catch (err) {
+          return invocationFailure<CompileFamilyResult>('compile-family', err, { outputs: [] });
+        }
+        const outcome = await executeSidecar('compile-family', args, timeoutMs);
+        return mapFamilyOutcome(outcome, timeoutMs);
+      })();
+      activeCompile = task;
+      try {
+        return await task;
+      } finally {
+        if (activeCompile === task) activeCompile = null;
+      }
+    },
+    async compileVariable(request: CompileVariableRequest): Promise<CompileVariableResult> {
+      if (activeCompile) {
+        return {
+          ok: false,
+          command: 'compile-variable',
+          code: 'COMPILE_IN_PROGRESS',
+          message: 'A font compilation is already running. Wait for it to finish before starting another.',
+          warnings: [],
+          errors: ['Compile already in progress'],
+          sidecarPath,
+        };
+      }
+      const task = (async (): Promise<CompileVariableResult> => {
+        const timeoutMs =
+          typeof request.timeoutMs === 'number' && Number.isFinite(request.timeoutMs) && request.timeoutMs > 0
+            ? request.timeoutMs
+            : deps.timeoutMs !== undefined
+              ? resolved.timeoutMs
+              : DEFAULT_VARIABLE_TIMEOUT_MS;
+        let args: string[];
+        try {
+          args = buildVariableArgs(request);
+        } catch (err) {
+          return invocationFailure<CompileVariableResult>('compile-variable', err, {});
+        }
+        const outcome = await executeSidecar('compile-variable', args, timeoutMs);
+        return mapVariableOutcome(outcome, timeoutMs);
       })();
       activeCompile = task;
       try {

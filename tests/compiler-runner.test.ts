@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_FAMILY_TIMEOUT_MS,
+  DEFAULT_VARIABLE_TIMEOUT_MS,
   buildTaskkillArgs,
   createCompilerRunner,
   detectOutputLockCode,
@@ -447,6 +449,180 @@ describe('compiler-runner validateUfo', () => {
     const unc = await runner.validateUfo({ ufoPath: '\\\\server\\share\\MyFont.scctlm' });
     expect(unc.ok).toBe(false);
     expect(unc.code).toBe('INVALID_ARGUMENTS');
+    expect(harness.calls).toHaveLength(0);
+  });
+});
+
+const WIN_DS = 'C:\\Users\\dev\\Documents\\MyFont\\font.designspace';
+const WIN_OUT_DIR = 'C:\\Users\\dev\\Documents\\MyFont\\Export';
+const WIN_TTF = 'C:\\Users\\dev\\Documents\\MyFont\\Export\\MyFont-VF.ttf';
+const WIN_CFF2 = 'C:\\Users\\dev\\Documents\\MyFont\\Export\\MyFont-VF-CFF2.otf';
+
+describe('compiler-runner Phase 5 family and variable commands', () => {
+  it('invokes compile-family with designspace, out-dir and metadata args and parses outputs', async () => {
+    const harness = makeHarness();
+    const runner = createCompilerRunner(harness.deps);
+    const pending = runner.compileFamily({
+      designSpacePath: WIN_DS,
+      outDir: WIN_OUT_DIR,
+      familyName: 'MyFont',
+      devFamilySuffix: 'Dev 001',
+      version: '1.000',
+      subroutinize: true,
+    });
+    expect(harness.calls).toHaveLength(1);
+    const call = harness.calls[0];
+    const resultPath = harness.findResultArg(call.args);
+    expect(call.args).toEqual([
+      'compile-family',
+      '--designspace', WIN_DS,
+      '--out-dir', WIN_OUT_DIR,
+      '--dev-family-suffix', 'Dev 001',
+      '--family-name', 'MyFont',
+      '--version', '1.000',
+      '--subroutinize',
+      '--result-json', resultPath,
+    ]);
+    harness.respond(0, {
+      ok: true,
+      command: 'compile-family',
+      designspacePath: WIN_DS,
+      outDir: WIN_OUT_DIR,
+      synthesizedDefault: true,
+      instanceCount: 2,
+      outputs: [
+        {
+          instanceName: 'Light',
+          familyName: 'MyFont Dev 001',
+          styleName: 'Light',
+          outputPath: `${WIN_OUT_DIR}\\MyFont-Light.otf`,
+          tables: ['CFF ', 'GPOS'],
+        },
+        {
+          instanceName: 'Bold',
+          familyName: 'MyFont Dev 001',
+          styleName: 'Bold',
+          outputPath: `${WIN_OUT_DIR}\\MyFont-Bold.otf`,
+        },
+      ],
+      warnings: ['synthesized default'],
+      errors: [],
+      durationMs: 1234,
+    });
+    const result = await pending;
+    expect(result.ok).toBe(true);
+    expect(result.command).toBe('compile-family');
+    expect(result.synthesizedDefault).toBe(true);
+    expect(result.outputs).toHaveLength(2);
+    expect(result.outputs[0].styleName).toBe('Light');
+    expect(result.outputs[0].tables).toEqual(['CFF ', 'GPOS']);
+    expect(result.warnings).toEqual(['synthesized default']);
+    expect(harness.files.size).toBe(0);
+  });
+
+  it('invokes compile-variable with optional cff2-out and parses variable table metadata', async () => {
+    const harness = makeHarness();
+    const runner = createCompilerRunner(harness.deps);
+    const pending = runner.compileVariable({
+      designSpacePath: WIN_DS,
+      outPath: WIN_TTF,
+      cff2OutPath: WIN_CFF2,
+      projectRoot: 'C:\\Users\\dev\\Documents\\MyFont',
+    });
+    const call = harness.calls[0];
+    const resultPath = harness.findResultArg(call.args);
+    expect(call.args).toEqual([
+      'compile-variable',
+      '--designspace', WIN_DS,
+      '--out', WIN_TTF,
+      '--cff2-out', WIN_CFF2,
+      '--project-root', 'C:\\Users\\dev\\Documents\\MyFont',
+      '--result-json', resultPath,
+    ]);
+    harness.respond(0, {
+      ok: true,
+      command: 'compile-variable',
+      outputPath: WIN_TTF,
+      cff2OutputPath: WIN_CFF2,
+      synthesizedDefault: true,
+      tables: ['CFF2', 'HVAR', 'STAT', 'fvar', 'gvar', 'glyf'],
+      fvarAxes: [{ tag: 'wght', minValue: 100, defaultValue: 400, maxValue: 900 }],
+      instances: [
+        { name: 'Light', coordinates: { wght: 300 } },
+        { name: 'Regular', coordinates: { wght: 400 } },
+      ],
+      hasGvar: true,
+      hasCFF2: false,
+      hasSTAT: true,
+      hasHVAR: true,
+      warnings: [],
+      errors: [],
+    });
+    const result = await pending;
+    expect(result.ok).toBe(true);
+    expect(result.command).toBe('compile-variable');
+    expect(result.outputPath).toBe(WIN_TTF);
+    expect(result.cff2OutputPath).toBe(WIN_CFF2);
+    expect(result.synthesizedDefault).toBe(true);
+    expect(result.fvarAxes).toEqual([{ tag: 'wght', minValue: 100, defaultValue: 400, maxValue: 900 }]);
+    expect(result.instances?.[0]).toEqual({ name: 'Light', coordinates: { wght: 300 } });
+    expect(result.hasGvar).toBe(true);
+    expect(result.hasSTAT).toBe(true);
+    expect(result.hasHVAR).toBe(true);
+  });
+
+  it('uses the 180s variable/family timeout defaults and kills the process tree on timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const killTree = vi.fn(async () => undefined);
+      const harness = makeHarness({ killTree, pid: 9001 });
+      const runner = createCompilerRunner(harness.deps);
+      const variablePending = runner.compileVariable({
+        designSpacePath: WIN_DS,
+        outPath: WIN_TTF,
+      });
+      expect(DEFAULT_VARIABLE_TIMEOUT_MS).toBe(180000);
+      expect(DEFAULT_FAMILY_TIMEOUT_MS).toBe(180000);
+      await vi.advanceTimersByTimeAsync(DEFAULT_VARIABLE_TIMEOUT_MS - 1);
+      expect(killTree).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      const variableResult = await variablePending;
+      expect(variableResult.ok).toBe(false);
+      expect(variableResult.code).toBe('TIMEOUT');
+      expect(killTree).toHaveBeenCalledTimes(1);
+
+      const familyPending = runner.compileFamily({ designSpacePath: WIN_DS, outDir: WIN_OUT_DIR });
+      await vi.advanceTimersByTimeAsync(DEFAULT_FAMILY_TIMEOUT_MS);
+      const familyResult = await familyPending;
+      expect(familyResult.ok).toBe(false);
+      expect(familyResult.code).toBe('TIMEOUT');
+      expect(killTree).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects invalid family/variable paths before spawning the sidecar', async () => {
+    const harness = makeHarness();
+    const runner = createCompilerRunner(harness.deps);
+    const badFamily = await runner.compileFamily({
+      designSpacePath: 'relative\\font.designspace',
+      outDir: WIN_OUT_DIR,
+    });
+    expect(badFamily.ok).toBe(false);
+    expect(badFamily.code).toBe('INVALID_ARGUMENTS');
+    const badVariable = await runner.compileVariable({
+      designSpacePath: WIN_DS,
+      outPath: 'C:\\Users\\dev\\Documents\\MyFont\\out.otf',
+    });
+    expect(badVariable.ok).toBe(false);
+    expect(badVariable.code).toBe('INVALID_ARGUMENTS');
+    const uncOutDir = await runner.compileFamily({
+      designSpacePath: WIN_DS,
+      outDir: '\\\\server\\share\\Export',
+    });
+    expect(uncOutDir.ok).toBe(false);
+    expect(uncOutDir.code).toBe('INVALID_ARGUMENTS');
     expect(harness.calls).toHaveLength(0);
   });
 });

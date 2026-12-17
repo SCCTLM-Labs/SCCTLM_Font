@@ -17,6 +17,8 @@ export interface RawFs {
   unlink(absPath: string): Promise<void>;
   readdir(absPath: string): Promise<DirEntry[]>;
   stat(absPath: string): Promise<{ isDirectory: boolean; isFile: boolean } | null>;
+  /** Optional symlink-resolving canonical path (Node fs.promises.realpath). */
+  realpath?(absPath: string): Promise<string>;
 }
 
 export interface PathModule {
@@ -37,6 +39,11 @@ export interface FileSystem {
   listDir(relPath: string): Promise<DirEntry[]>;
   mkdirp(relPath: string): Promise<void>;
   remove(relPath: string): Promise<void>;
+  /**
+   * Symlink-aware containment check. Optional for lightweight in-memory FileSystem
+   * implementations; ScopedFs resolves every existing path segment via realpath.
+   */
+  assertRealPathContained?(relPath: string): Promise<void>;
 }
 
 export class PathContainmentError extends Error {
@@ -86,6 +93,46 @@ export class ScopedFs implements FileSystem {
     this.raw = raw;
     this.path = path;
     this.rootDir = path.resolve(rootDir);
+  }
+
+  private isInsideRoot(canonicalRoot: string, canonicalTarget: string): boolean {
+    const caseInsensitive = this.path.sep === '\\';
+    const root = caseInsensitive ? canonicalRoot.toLowerCase() : canonicalRoot;
+    const target = caseInsensitive ? canonicalTarget.toLowerCase() : canonicalTarget;
+    const rootWithSep = root.endsWith(this.path.sep) ? root : root + this.path.sep;
+    return target === root || target.startsWith(rootWithSep);
+  }
+
+  /**
+   * Rejects symlinks/junctions that resolve outside ``rootDir`` at any existing
+   * path component. No-op when the backing RawFs cannot resolve symlinks.
+   */
+  async assertRealPathContained(relPath: string): Promise<void> {
+    const norm = normalizeRelativePath(relPath);
+    const realpath = this.raw.realpath;
+    if (!realpath) return;
+    let canonicalRoot = this.rootDir;
+    try {
+      canonicalRoot = await realpath(this.rootDir);
+    } catch {
+      // Root does not exist yet: lexical containment is all we can verify.
+      return;
+    }
+    const segments = norm.split('/');
+    let current = this.rootDir;
+    for (const segment of segments) {
+      current = this.path.join(current, segment);
+      let real: string;
+      try {
+        real = await realpath(current);
+      } catch {
+        // Non-existent component: no symlink can exist here yet.
+        return;
+      }
+      if (!this.isInsideRoot(canonicalRoot, real)) {
+        throw new PathContainmentError(`Symlink escapes project root: ${JSON.stringify(relPath)}`);
+      }
+    }
   }
 
   resolve(relPath: string): string {
@@ -180,6 +227,7 @@ export function createCepRawFs(): RawFs {
       unlink(p: string): Promise<void>;
       readdir(p: string, opts: { withFileTypes: true }): Promise<Array<{ name: string; isFile(): boolean; isDirectory(): boolean }>>;
       stat(p: string): Promise<{ isDirectory(): boolean; isFile(): boolean }>;
+      realpath(p: string): Promise<string>;
     };
   };
 
@@ -204,6 +252,7 @@ export function createCepRawFs(): RawFs {
         throw err;
       }
     },
+    realpath: (p) => fs.promises.realpath(p),
   };
 }
 
