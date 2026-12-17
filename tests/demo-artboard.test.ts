@@ -1,4 +1,8 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ScopedFs, type RawFs } from '../src/bridge/node-fs';
+import { UfoStore } from '../src/core/ufo-store';
 import {
   DEMO_ARTBOARD_HEIGHT,
   DEMO_ARTBOARD_NAME,
@@ -226,5 +230,49 @@ describe('demo artboard specimen layout builder', () => {
     expect(defaults.stats.shapeCount).toBe(defaults.shapes.length);
     expect(defaults.stats.missingGlyphCount).toBeGreaterThan(0);
     expect(defaults.warnings.some((warning) => /missing glyph/i.test(warning))).toBe(true);
+  });
+
+  it('renders the bundled SCCTLM_TayViet_Demo fixture with zero missing glyphs under point budget', async () => {
+    const demoDir = path.resolve(__dirname, '..', 'fixtures', 'SCCTLM_TayViet_Demo.scctlm');
+    const rawFs: RawFs = {
+      readFile: (p) => fs.promises.readFile(p, 'utf-8'),
+      writeFile: (p, d) => fs.promises.writeFile(p, d, 'utf-8'),
+      rename: (a, b) => fs.promises.rename(a, b),
+      mkdirp: async (p) => {
+        await fs.promises.mkdir(p, { recursive: true });
+      },
+      unlink: (p) => fs.promises.unlink(p),
+      readdir: async (p) =>
+        (await fs.promises.readdir(p, { withFileTypes: true })).map((e) => ({
+          name: e.name,
+          isFile: e.isFile(),
+          isDirectory: e.isDirectory(),
+        })),
+      stat: async (p) => {
+        try {
+          const s = await fs.promises.stat(p);
+          return { isDirectory: s.isDirectory(), isFile: s.isFile() };
+        } catch {
+          return null;
+        }
+      },
+      realpath: (p) => fs.promises.realpath(p),
+    };
+    const store = await UfoStore.open(new ScopedFs(rawFs, demoDir, path));
+    const doc = await store.toDocument();
+    const glyphs: Record<string, UfoGlyph> = {};
+    for (const g of doc.glyphs) glyphs[g.name] = g;
+    const layout = buildDemoArtboardLayout({
+      glyphs,
+      kerning: await store.loadKerning(),
+      groups: await store.loadGroups(),
+      fontInfo: doc.info,
+    });
+
+    expect(doc.info.familyName).toBe('SCCTLM TayViet Demo');
+    expect(layout.stats.glyphCount).toBeGreaterThanOrEqual(234);
+    expect(layout.stats.missingGlyphCount).toBe(0);
+    expect(layout.stats.pointCount).toBeLessThan(DEMO_MAX_POINTS);
+    expect(layout.warnings).toEqual([]);
   });
 });

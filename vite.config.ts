@@ -35,10 +35,10 @@ function copyCepAssets(): Plugin {
         if (!existsSync(from)) continue;
         cpSync(from, resolve(dist, dir), { recursive: true });
       }
-      // Bundle the generated Vietnamese demo font project for the "Nạp Font Demo" button.
-      const demoFont = resolve(root, 'fixtures', 'SCCTLM_Sans_Demo.scctlm');
+      // Bundle the generated Vietnamese handwritten demo font project for the "Nạp Font Demo" button.
+      const demoFont = resolve(root, 'fixtures', 'SCCTLM_TayViet_Demo.scctlm');
       if (existsSync(demoFont)) {
-        cpSync(demoFont, resolve(dist, 'fixtures', 'SCCTLM_Sans_Demo.scctlm'), { recursive: true });
+        cpSync(demoFont, resolve(dist, 'fixtures', 'SCCTLM_TayViet_Demo.scctlm'), { recursive: true });
       }
     },
   };

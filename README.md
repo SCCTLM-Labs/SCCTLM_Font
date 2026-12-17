@@ -86,7 +86,7 @@ Restart Illustrator, then open **Window > Extensions > SCCTLM Font**. Because th
 
 ## Demo font & Artboard Demo
 
-- **Generate demo fixture:** `compiler/.venv/Scripts/python.exe scripts/build-demo-font.py` writes `fixtures/SCCTLM_Sans_Demo.scctlm` (234 glyphs: full Latin/digits/punctuation, 8 zero-width Vietnamese combining marks, all 134 precomposed Vietnamese NFC glyphs, 41 kerning pairs, Light 300 + Bold 700 + root Regular 400 masters) and compiles `fixtures/demo-export/SCCTLM_Sans_Demo-Regular.otf`, `SCCTLM_Sans_Demo-{Light,Regular,Bold}.otf` and `SCCTLM_Sans_Demo-VF.ttf` through the packaged compiler sidecar. `npm run build` copies the fixture into `dist/fixtures/`.
+- **Generate demo fixture:** `compiler/.venv/Scripts/python.exe scripts/build-demo-font.py` writes `fixtures/SCCTLM_TayViet_Demo.scctlm` (234+ glyphs: Vietnamese handwritten calligraphic Latin/digits/punctuation, 8 zero-width Vietnamese combining marks, all 134 precomposed Vietnamese NFC glyphs, 41 kerning pairs, Light 300 + Bold 700 + root Regular 400 masters) and compiles `fixtures/demo-export/SCCTLM_TayViet_Demo-Regular.otf`, `SCCTLM_TayViet_Demo-{Light,Regular,Bold}.otf` and `SCCTLM_TayViet_Demo-VF.ttf` through the packaged compiler sidecar. `npm run build` copies the fixture into `dist/fixtures/`.
 - **Nạp Font Demo** (Dự án tab) loads the bundled demo project (Regular root + Light/Bold masters) into the panel in one click.
 - **Tạo Artboard Demo** (Soi & Kerning tab) lays out the current font's actual outlines and kerning on a `SCCTLM_Demo_Specimen` artboard (`1920 × 1080 pt`, dedicated layer) inside the active Illustrator document through the temp-file JSON draw bridge (`drawDemoArtboard`); the `.otf` does not need to be installed.
 
@@ -98,7 +98,7 @@ Restart Illustrator, then open **Window > Extensions > SCCTLM Font**. Because th
 | `npm run build` | `tsc --noEmit` + Vite production build to `dist/` (copies `CSXS/`, `host/`, `icons/` and `bin/` if the sidecar is built) |
 | `npm test` | Vitest unit suite (filename mangling, coordinate transform, UFO store, CEP client, JSX JSON polyfill, 134 Vietnamese presets, diacritic composition/deltas, batch assignment, bridge draw, compiler runner lock/timeout/lock-recovery, safe OS actions) |
 | `compiler/build-exe.ps1` / `compiler/build-mac.sh` | `uv sync --frozen` + `pip-audit` + PyInstaller `--onedir --noupx` producing `bin/compiler/scctlm-font-compiler[.exe]` |
-| `scripts/build-demo-font.py` | Regenerates `fixtures/SCCTLM_Sans_Demo.scctlm` and compiles the static OTF, family OTF and variable TTF demo binaries |
+| `scripts/build-demo-font.py` | Regenerates `fixtures/SCCTLM_TayViet_Demo.scctlm` and compiles the static OTF, family OTF and variable TTF demo binaries |
 | `pytest` in `compiler/` | Python compiler tests: Vietnamese `.otf` compile (134 codepoints, GPOS kern/mark/mkmk, GSUB ccmp, `usWinAscent`), component-cycle/path-traversal/XXE rejection, dev suffix isolation, 2-master default-master synthesis, Static CFF v1 family instances, Variable `.ttf`/`CFF2` tables |
 | `npm run install:win` / `uninstall:win` | Windows dev junction + `PlayerDebugMode` |
 | `npm run install:mac` / `uninstall:mac` | macOS dev symlink + `PlayerDebugMode` |

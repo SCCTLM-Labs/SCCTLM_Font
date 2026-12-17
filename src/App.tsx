@@ -66,11 +66,11 @@ function findDemoProjectPath(): string | null {
   const base = extensionBaseDir();
   const candidates: string[] = [];
   if (base) {
-    candidates.push(path.join(base, 'fixtures', 'SCCTLM_Sans_Demo.scctlm'));
-    candidates.push(path.join(base, '..', 'fixtures', 'SCCTLM_Sans_Demo.scctlm'));
-    candidates.push(path.join(base, '..', '..', 'fixtures', 'SCCTLM_Sans_Demo.scctlm'));
+    candidates.push(path.join(base, 'fixtures', 'SCCTLM_TayViet_Demo.scctlm'));
+    candidates.push(path.join(base, '..', 'fixtures', 'SCCTLM_TayViet_Demo.scctlm'));
+    candidates.push(path.join(base, '..', '..', 'fixtures', 'SCCTLM_TayViet_Demo.scctlm'));
   }
-  candidates.push(path.resolve('fixtures', 'SCCTLM_Sans_Demo.scctlm'));
+  candidates.push(path.resolve('fixtures', 'SCCTLM_TayViet_Demo.scctlm'));
   for (const candidate of candidates) {
     try {
       if (fs.existsSync(path.join(candidate, 'metainfo.plist'))) return path.resolve(candidate);
@@ -1154,7 +1154,7 @@ export function App() {
     run(async () => {
       const demoPath = findDemoProjectPath();
       if (!demoPath) {
-        throw new Error('Không tìm thấy fixtures/SCCTLM_Sans_Demo.scctlm. Chạy scripts/build-demo-font.py rồi npm run build.');
+        throw new Error('Không tìm thấy fixtures/SCCTLM_TayViet_Demo.scctlm. Chạy scripts/build-demo-font.py rồi npm run build.');
       }
       if (!getCepNode()) throw new Error('Nạp font demo cần CEP Node runtime (mở trong Illustrator).');
       const fs = createCepFs(demoPath);
@@ -1772,7 +1772,7 @@ export function App() {
                     onClick={handleLoadDemo}
                     disabled={busy || !getCepNode()}
                     className="btn btn-blue"
-                    title="Nạp fixtures/SCCTLM_Sans_Demo.scctlm (Regular + Light/Bold masters)"
+                    title="Nạp fixtures/SCCTLM_TayViet_Demo.scctlm (Regular + Light/Bold masters)"
                   >
                     Nạp Font Demo
                   </button>
