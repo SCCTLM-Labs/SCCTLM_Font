@@ -16,3 +16,8 @@ compiler/**/__pycache__/
 
 # Packaged sidecar binaries (build with compiler/build-exe.ps1 or compiler/build-mac.sh)
 bin/
+
+# Generated demo font fixture and compiled font binaries (run scripts/build-demo-font.py)
+fixtures/
+*.otf
+*.ttf
