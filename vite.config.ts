@@ -1,0 +1,67 @@
+import { cpSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { defineConfig, type Plugin } from 'vitest/config';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+
+// CEP loads the panel from file:// where <script type="module"> fails CORS and
+// module preload polyfills are blocked. Strip type="module"/crossorigin from the
+// built HTML so the IIFE bundle runs as a classic script.
+function cepClassicScript(): Plugin {
+  return {
+    name: 'cep-classic-script',
+    enforce: 'post',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        return html
+          .replace(/<script type="module" crossorigin/g, '<script defer')
+          .replace(/\s+crossorigin/g, '');
+      },
+    },
+  };
+}
+
+// Copies the static CEP payload (manifest, ExtendScript bridge, icons) into dist/.
+function copyCepAssets(): Plugin {
+  return {
+    name: 'copy-cep-assets',
+    apply: 'build',
+    closeBundle() {
+      const root = resolve(__dirname);
+      const dist = resolve(root, 'dist');
+      for (const dir of ['CSXS', 'host', 'icons']) {
+        const from = resolve(root, dir);
+        if (!existsSync(from)) continue;
+        cpSync(from, resolve(dist, dir), { recursive: true });
+      }
+    },
+  };
+}
+
+export default defineConfig({
+  base: './',
+  plugins: [react(), tailwindcss(), cepClassicScript(), copyCepAssets()],
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    target: 'chrome99',
+    modulePreload: false,
+    cssCodeSplit: false,
+    assetsInlineLimit: 0,
+    rollupOptions: {
+      output: {
+        format: 'iife',
+        inlineDynamicImports: true,
+        entryFileNames: 'assets/app.js',
+        assetFileNames: 'assets/[name][extname]',
+      },
+    },
+  },
+  test: {
+    environment: 'node',
+    include: ['tests/**/*.test.ts'],
+    // Windows filesystem + antivirus can slow many atomic writes; keep headroom.
+    testTimeout: 20000,
+  },
+});
