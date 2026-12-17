@@ -6,6 +6,7 @@
 //   document is reported as DOCUMENT_CHANGED instead of mutating the wrong file.
 // - Engine load is done once via $.evalFile of the fixed host/*.jsx files.
 
+import type { DemoArtboardPayload } from '../core/demo-artboard';
 import type { AiGlyphUnit, BridgeResponse, DocumentInfo, FontContour, GuideLine } from '../core/types';
 import { getCepNode } from './node-fs';
 
@@ -169,6 +170,21 @@ export interface HighlightMismatchResult {
   warnings: string[];
 }
 
+export interface DemoArtboardResult {
+  artboardName: string;
+  artboardIndex: number;
+  layerName: string;
+  shapeCount: number;
+  contourCount: number;
+  pointCount: number;
+  pathItemCount: number;
+  width: number;
+  height: number;
+  created?: boolean;
+  document: DocumentInfo | null;
+  warnings: string[];
+}
+
 export interface GuidesResult {
   guides: GuideLine[];
   created: string[];
@@ -262,15 +278,15 @@ export class CepClient {
     return this.enginePromise;
   }
 
-  private async evalWithTimeout(code: string): Promise<string> {
+  private async evalWithTimeout(code: string, timeoutMs = this.timeoutMs): Promise<string> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
         this.transport.evalScript(code),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
-            () => reject(new BridgeError('TIMEOUT', `Illustrator did not respond within ${this.timeoutMs} ms`)),
-            this.timeoutMs,
+            () => reject(new BridgeError('TIMEOUT', `Illustrator did not respond within ${timeoutMs} ms`)),
+            timeoutMs,
           );
         }),
       ]);
@@ -284,6 +300,7 @@ export class CepClient {
     payload: unknown,
     allowDocumentChange = false,
     entry: 'bridge' | 'draw' = 'bridge',
+    timeoutMs?: number,
   ): Promise<BridgeResponse<T>> {
     return this.runSingleFlight(async () => {
       await this.ensureEngine();
@@ -307,7 +324,7 @@ export class CepClient {
       await this.transport.writeFile(reqPath, JSON.stringify(request));
       try {
         const entryFn = entry === 'draw' ? 'SCCTLMFontDrawBridge' : 'SCCTLMFontBridge';
-        const evalResult = await this.evalWithTimeout(`${entryFn}(${jsLiteral(id)})`);
+        const evalResult = await this.evalWithTimeout(`${entryFn}(${jsLiteral(id)})`, timeoutMs);
         let response: BridgeResponse<T>;
         try {
           const raw = JSON.parse(await this.transport.readFile(resPath)) as unknown;
@@ -398,6 +415,34 @@ export class CepClient {
       artboardIndex: -1,
       contourCount: 0,
       pointCount: 0,
+    };
+    return { ...data, document: res.document ?? null, warnings: res.warnings ?? [] };
+  }
+
+  /**
+   * Draws the full font-specimen artboard on SCCTLM_Demo_Specimen through the temp-file
+   * JSON draw bridge. Uses a longer timeout because hundreds of vector outlines can be
+   * created in one Illustrator script call.
+   */
+  async drawDemoArtboard(payload: DemoArtboardPayload): Promise<DemoArtboardResult> {
+    const res = await this.invoke<Omit<DemoArtboardResult, 'document' | 'warnings'>>(
+      'drawDemoArtboard',
+      payload,
+      false,
+      'draw',
+      60000,
+    );
+    const data = res.data ?? {
+      artboardName: 'SCCTLM_Demo_Specimen',
+      artboardIndex: -1,
+      layerName: 'SCCTLM_Demo_Specimen',
+      shapeCount: 0,
+      contourCount: 0,
+      pointCount: 0,
+      pathItemCount: 0,
+      width: payload.width,
+      height: payload.height,
+      created: false,
     };
     return { ...data, document: res.document ?? null, warnings: res.warnings ?? [] };
   }

@@ -1368,6 +1368,16 @@ textarea {
   width: 72px;
 }
 
+.demo-artboard-bar {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.demo-artboard-bar .demo-headline-field {
+  flex: 1 1 220px;
+  min-width: 160px;
+}
+
 .proofing-stage {
   position: relative;
   width: 100%;

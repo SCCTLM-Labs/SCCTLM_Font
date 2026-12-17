@@ -84,6 +84,12 @@ Restart Illustrator, then open **Window > Extensions > SCCTLM Font**. Because th
 5. **Save/Load project:** writes `font.designspace` and `masters/<Style>.ufo` folders inside the project workspace, with strict path containment and DTD-disabled XML parsing.
 6. **Family & variable export:** the Export modal now has tabs for **Static `.otf` (Single Master)**, **Static `.otf` Family (all instances)**, and **Variable Font** (`.ttf` `gvar` default + optional `.otf` `CFF2`, 180s timeout). `compile-family` instantiates every named instance via `ufoProcessor` + `fontMath` and compiles true Static CFF v1 `.otf` files via `ufo2ft.compileOTF()`. `compile-variable` auto-synthesizes a missing default master (e.g. `Regular 400` from Light 300 + Bold 700), computes Vietnamese-safe `OS/2.usWinAscent`/`usWinDescent` across all masters, and emits `fvar`, `STAT`, `gvar`/`CFF2`, and `HVAR`.
 
+## Demo font & Artboard Demo
+
+- **Generate demo fixture:** `compiler/.venv/Scripts/python.exe scripts/build-demo-font.py` writes `fixtures/SCCTLM_Sans_Demo.scctlm` (234 glyphs: full Latin/digits/punctuation, 8 zero-width Vietnamese combining marks, all 134 precomposed Vietnamese NFC glyphs, 41 kerning pairs, Light 300 + Bold 700 + root Regular 400 masters) and compiles `fixtures/demo-export/SCCTLM_Sans_Demo-Regular.otf`, `SCCTLM_Sans_Demo-{Light,Regular,Bold}.otf` and `SCCTLM_Sans_Demo-VF.ttf` through the packaged compiler sidecar. `npm run build` copies the fixture into `dist/fixtures/`.
+- **Nạp Font Demo** (Dự án tab) loads the bundled demo project (Regular root + Light/Bold masters) into the panel in one click.
+- **Tạo Artboard Demo** (Soi & Kerning tab) lays out the current font's actual outlines and kerning on a `SCCTLM_Demo_Specimen` artboard (`1920 × 1080 pt`, dedicated layer) inside the active Illustrator document through the temp-file JSON draw bridge (`drawDemoArtboard`); the `.otf` does not need to be installed.
+
 ## Scripts
 
 | Script | Purpose |
@@ -92,6 +98,7 @@ Restart Illustrator, then open **Window > Extensions > SCCTLM Font**. Because th
 | `npm run build` | `tsc --noEmit` + Vite production build to `dist/` (copies `CSXS/`, `host/`, `icons/` and `bin/` if the sidecar is built) |
 | `npm test` | Vitest unit suite (filename mangling, coordinate transform, UFO store, CEP client, JSX JSON polyfill, 134 Vietnamese presets, diacritic composition/deltas, batch assignment, bridge draw, compiler runner lock/timeout/lock-recovery, safe OS actions) |
 | `compiler/build-exe.ps1` / `compiler/build-mac.sh` | `uv sync --frozen` + `pip-audit` + PyInstaller `--onedir --noupx` producing `bin/compiler/scctlm-font-compiler[.exe]` |
+| `scripts/build-demo-font.py` | Regenerates `fixtures/SCCTLM_Sans_Demo.scctlm` and compiles the static OTF, family OTF and variable TTF demo binaries |
 | `pytest` in `compiler/` | Python compiler tests: Vietnamese `.otf` compile (134 codepoints, GPOS kern/mark/mkmk, GSUB ccmp, `usWinAscent`), component-cycle/path-traversal/XXE rejection, dev suffix isolation, 2-master default-master synthesis, Static CFF v1 family instances, Variable `.ttf`/`CFF2` tables |
 | `npm run install:win` / `uninstall:win` | Windows dev junction + `PlayerDebugMode` |
 | `npm run install:mac` / `uninstall:mac` | macOS dev symlink + `PlayerDebugMode` |
@@ -110,7 +117,7 @@ Restart Illustrator, then open **Window > Extensions > SCCTLM Font**. Because th
 | `src/bridge/` | CEP single-flight client, scoped Node filesystem adapter, compiler sidecar runner, safe OS actions |
 | `src/ui/` | Outline preview, numeric SVG path data, Unicode grid, anchor/diacritic editor, Masters Manager, Variable Preview Bar, Export Modal |
 | `compiler/` | Python 3.11+ sidecar (`cli.py`, `preflight.py`, `vietnamese_features.py`, `var_compile.py`), pinned `pyproject.toml`/`uv.lock`, packaging scripts and pytest suite |
-| `scripts/` | Dev install/uninstall scripts for Windows (`.ps1`) and macOS (`.sh`) |
+| `scripts/` | Dev install/uninstall scripts for Windows (`.ps1`) / macOS (`.sh`) and `build-demo-font.py` |
 | `tests/` | Vitest suites |
 
 ## Notes

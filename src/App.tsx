@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
-import { BridgeError, CepClient } from './bridge/cep-client';
+import { BridgeError, CepClient, extensionBaseDir } from './bridge/cep-client';
 import { createCepFs, getCepNode } from './bridge/node-fs';
 import { buildDirectGlyphFromPreset, buildDirectGlyphsFromUnits } from './core/batch-assign';
 import { extractGuideMetrics, transformGlyphUnit, type GuideMetrics } from './core/coord-transform';
+import {
+  DEMO_DEFAULT_HEADLINE,
+  buildDemoArtboardLayout,
+  toDemoArtboardPayload,
+} from './core/demo-artboard';
 import { decomposeGlyph, flattenGlyphContours, generateVietnameseInStore } from './core/diacritic-composer';
 import {
   DEFAULT_WEIGHT_AXIS,
@@ -48,6 +53,32 @@ function defaultWorkspacePath(): string {
   const os = node.require('os') as { homedir(): string };
   const path = node.require('path') as { join(...parts: string[]): string };
   return path.join(os.homedir(), 'Documents', 'SCCTLM_Font', 'Default.scctlm');
+}
+
+function findDemoProjectPath(): string | null {
+  const node = getCepNode();
+  if (!node) return null;
+  const fs = node.require('fs') as { existsSync(path: string): boolean };
+  const path = node.require('path') as {
+    join(...parts: string[]): string;
+    resolve(...parts: string[]): string;
+  };
+  const base = extensionBaseDir();
+  const candidates: string[] = [];
+  if (base) {
+    candidates.push(path.join(base, 'fixtures', 'SCCTLM_Sans_Demo.scctlm'));
+    candidates.push(path.join(base, '..', 'fixtures', 'SCCTLM_Sans_Demo.scctlm'));
+    candidates.push(path.join(base, '..', '..', 'fixtures', 'SCCTLM_Sans_Demo.scctlm'));
+  }
+  candidates.push(path.resolve('fixtures', 'SCCTLM_Sans_Demo.scctlm'));
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(path.join(candidate, 'metainfo.plist'))) return path.resolve(candidate);
+    } catch {
+      // Try the next candidate path.
+    }
+  }
+  return null;
 }
 
 function createBridgeClient(): CepClient | null {
@@ -191,6 +222,7 @@ export function App() {
   const [selectedGlyphName, setSelectedGlyphName] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'glyphs' | 'proofing' | 'masters' | 'workspace'>('glyphs');
+  const [demoHeadline, setDemoHeadline] = useState(DEMO_DEFAULT_HEADLINE);
 
   const metrics = useMemo(() => extractGuideMetrics(guides), [guides]);
   const [fontInfo, setFontInfo] = useState<FontInfo>(() => defaultFontInfo(metrics));
@@ -1118,6 +1150,122 @@ export function App() {
       setStatus({ kind: 'info', message: `Đã mở ${doc.glyphs.length} glyph từ ${target}` });
     });
 
+  const handleLoadDemo = () =>
+    run(async () => {
+      const demoPath = findDemoProjectPath();
+      if (!demoPath) {
+        throw new Error('Không tìm thấy fixtures/SCCTLM_Sans_Demo.scctlm. Chạy scripts/build-demo-font.py rồi npm run build.');
+      }
+      if (!getCepNode()) throw new Error('Nạp font demo cần CEP Node runtime (mở trong Illustrator).');
+      const fs = createCepFs(demoPath);
+      const store = await UfoStore.open(fs);
+      const doc = await store.toDocument();
+      setFontInfo(doc.info);
+      const map: Record<string, UfoGlyph> = {};
+      for (const glyph of doc.glyphs) map[glyph.name] = glyph;
+      const loadedKerning = await store.loadKerning();
+      const loadedGroups = await store.loadGroups();
+      const loadedLib = await store.loadLib();
+      kerningStore.resetState({
+        glyphs: map,
+        kerning: loadedKerning,
+        groups: loadedGroups,
+        proofingStrings: parseSavedProofingStrings(loadedLib),
+      });
+      storeRef.current = store;
+      masterStoresRef.current = new Map();
+      const regularMaster: AppMaster = {
+        name: doc.info.styleName || 'Regular',
+        styleName: doc.info.styleName || 'Regular',
+        location: defaultLocation(designAxes),
+        glyphs: map,
+        groups: loadedGroups,
+        kerning: loadedKerning,
+        ufoRelPath: '.',
+      };
+      let loadedMasters: AppMaster[] = [regularMaster];
+      try {
+        const ds = await readDesignSpace(fs, 'font.designspace');
+        const extra: AppMaster[] = [];
+        for (const source of ds.sources) {
+          try {
+            const masterStore = await UfoStore.open(
+              createCepFs(cepJoin(demoPath, ...source.filename.split('/'))),
+            );
+            const masterDoc = await masterStore.toDocument();
+            const masterMap: Record<string, UfoGlyph> = {};
+            for (const glyph of masterDoc.glyphs) masterMap[glyph.name] = glyph;
+            extra.push({
+              name: source.name,
+              styleName: source.styleName || masterDoc.info.styleName || source.name,
+              location: { ...source.location },
+              glyphs: masterMap,
+              groups: await masterStore.loadGroups(),
+              kerning: await masterStore.loadKerning(),
+              ufoRelPath: source.filename,
+            });
+          } catch {
+            // Optional master; keep loading the rest of the project.
+          }
+        }
+        if (extra.length > 0) {
+          setDesignAxes(ds.axes.map((axis) => ({ ...axis })));
+          setDesignInstances(
+            ds.instances.map((instance) => ({ ...instance, location: { ...instance.location } })),
+          );
+          loadedMasters = [...extra, regularMaster];
+        }
+      } catch {
+        // Plain UFO demo without font.designspace still loads the Regular master.
+      }
+      setMasters(loadedMasters);
+      setActiveMasterName(regularMaster.name);
+      setWorkspacePath(demoPath);
+      setSelectedPair(null);
+      setSelectedGlyphName(null);
+      setUnits([]);
+      const first = doc.glyphs.find((glyph) => glyph.name === 'A') ?? doc.glyphs[0] ?? null;
+      setLoadedGlyphName(first?.name ?? null);
+      setEditorGlyphName(first?.name ?? null);
+      if (first) {
+        setGlyphName(first.name);
+        if (first.unicodes && first.unicodes.length > 0) {
+          setUnicodeHex(first.unicodes[0].toString(16).toUpperCase().padStart(4, '0'));
+        }
+      }
+      setBridgeWarnings([]);
+      setStatus({
+        kind: 'info',
+        message: `Đã nạp ${doc.info.familyName || 'font demo'} — ${doc.glyphs.length} glyph, ${Object.keys(loadedKerning).length} dòng kern.`,
+      });
+    });
+
+  const handleDrawDemoArtboard = () =>
+    run(async () => {
+      if (!client) throw new Error('Cần cầu nối Illustrator để tạo artboard demo.');
+      if (Object.keys(glyphs).length === 0) {
+        throw new Error('Chưa có glyph nào để tạo artboard demo. Hãy nạp font demo hoặc vẽ glyph trước.');
+      }
+      const layout = buildDemoArtboardLayout({
+        glyphs,
+        kerning: kerningState.kerning,
+        groups: kerningState.groups,
+        fontInfo,
+        unitsPerEm: metrics.unitsPerEm || fontInfo.unitsPerEm || 1000,
+        ascender: metrics.ascender ?? fontInfo.ascender ?? 800,
+        descender: metrics.descender ?? fontInfo.descender ?? -200,
+        xHeight: metrics.xHeight ?? fontInfo.xHeight ?? 520,
+        capHeight: metrics.capHeight ?? fontInfo.capHeight ?? 700,
+        headline: demoHeadline,
+      });
+      const res = await client.drawDemoArtboard(toDemoArtboardPayload(layout));
+      setBridgeWarnings([...new Set([...layout.warnings, ...res.warnings])]);
+      setStatus({
+        kind: 'info',
+        message: `Đã tạo Artboard Demo ${res.artboardName} (${res.shapeCount} đối tượng, ${res.contourCount} đường bao, ${res.pointCount} điểm).`,
+      });
+    });
+
   const buttonsDisabled = busy || !client;
   const glyphCount = Object.keys(glyphs).length;
   const kernRowCount = Object.keys(kerningState.kerning).length;
@@ -1462,6 +1610,27 @@ export function App() {
                 </div>
               </div>
             </div>
+            <div className="proofing-toolbar demo-artboard-bar">
+              <label className="field demo-headline-field">
+                <span className="field-label">Tiêu đề Artboard Demo</span>
+                <input
+                  value={demoHeadline}
+                  onChange={(e) => setDemoHeadline(e.target.value)}
+                  placeholder={DEMO_DEFAULT_HEADLINE}
+                  spellCheck={false}
+                  className="sc-input"
+                />
+              </label>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleDrawDemoArtboard}
+                disabled={busy || !client}
+                title="Tạo artboard SCCTLM_Demo_Specimen trong tài liệu Illustrator hiện tại"
+              >
+                Tạo Artboard Demo
+              </button>
+            </div>
           </section>
           <div className="proofing-layout">
             <ProofingCanvas
@@ -1597,6 +1766,15 @@ export function App() {
                     className="btn"
                   >
                     Mở .scctlm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLoadDemo}
+                    disabled={busy || !getCepNode()}
+                    className="btn btn-blue"
+                    title="Nạp fixtures/SCCTLM_Sans_Demo.scctlm (Regular + Light/Bold masters)"
+                  >
+                    Nạp Font Demo
                   </button>
                 </div>
                 <span className="ws-metric">{glyphCount} glyph trong workspace</span>

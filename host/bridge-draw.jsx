@@ -13,10 +13,16 @@
   var EDIT_LAYER_NAME = "SCCTLM_Editing";
   var MISMATCH_LAYER_NAME = "SCCTLM_Mismatch";
   var EDIT_ARTBOARD_NAME = "SCCTLM_Editing";
+  var DEMO_LAYER_NAME = "SCCTLM_Demo_Specimen";
+  var DEMO_ARTBOARD_NAME = "SCCTLM_Demo_Specimen";
   var REQ_TOKEN = /^[a-f0-9]{32}$/;
   var REQ_NAME = /^[a-f0-9]{32}\.req\.json$/;
   var MAX_CONTOURS = 20000;
   var MAX_TOTAL_POINTS = 200000;
+  var MAX_DEMO_SHAPES = 5000;
+  var MAX_DEMO_CONTOURS = 20000;
+  var MAX_DEMO_POINTS = 120000;
+  var MAX_DEMO_CONTOURS_PER_SHAPE = 256;
   var GUIDE_NAMES = {
     baseline: true,
     ascender: true,
@@ -469,6 +475,220 @@
     };
   }
 
+  function demoDimension(value, fallback, label) {
+    if (typeof value === "undefined" || value === null) return fallback;
+    var n = Number(value);
+    if (!isFinite(n) || n < 32 || n > 4096) {
+      throw new Error(label + " must be a finite number between 32 and 4096.");
+    }
+    return n;
+  }
+
+  function demoColor(value, fallback) {
+    if (!isArray(value) || value.length < 3) return fallback;
+    var out = [];
+    for (var i = 0; i < 3; i++) {
+      var n = Number(value[i]);
+      if (!isFinite(n)) return fallback;
+      out.push(Math.max(0, Math.min(255, Math.round(n))));
+    }
+    return out;
+  }
+
+  function validateDemoShapes(rawShapes) {
+    if (!isArray(rawShapes)) throw new Error("Demo artboard payload has no shapes array.");
+    if (rawShapes.length > MAX_DEMO_SHAPES) {
+      throw new Error("Demo artboard has " + rawShapes.length + " shapes (limit " + MAX_DEMO_SHAPES + ").");
+    }
+    var out = [];
+    var totalContours = 0;
+    var totalPoints = 0;
+    for (var i = 0; i < rawShapes.length; i++) {
+      var shape = rawShapes[i];
+      if (!shape || typeof shape !== "object") throw new Error("Demo shape " + i + " is not an object.");
+      var rawContours = shape.contours;
+      if (!isArray(rawContours)) throw new Error("Demo shape " + i + " has no contours array.");
+      if (rawContours.length > MAX_DEMO_CONTOURS_PER_SHAPE) {
+        throw new Error("Demo shape " + i + " has " + rawContours.length + " contours (limit " + MAX_DEMO_CONTOURS_PER_SHAPE + ").");
+      }
+      totalContours += rawContours.length;
+      if (totalContours > MAX_DEMO_CONTOURS) {
+        throw new Error("Demo artboard exceeds " + MAX_DEMO_CONTOURS + " contours.");
+      }
+      var contours = validateContours(rawContours);
+      var shapePoints = 0;
+      for (var c = 0; c < contours.length; c++) shapePoints += contours[c].points.length;
+      totalPoints += shapePoints;
+      if (totalPoints > MAX_DEMO_POINTS) {
+        throw new Error("Demo artboard exceeds " + MAX_DEMO_POINTS + " outline points.");
+      }
+      var name = typeof shape.name === "string" && shape.name.length > 0 ? shape.name : "demo shape " + (i + 1);
+      if (name.length > 200) name = name.substring(0, 200);
+      var strokeWidth = positiveNumber(shape.strokeWidth, 1);
+      if (strokeWidth > 200) strokeWidth = 200;
+      out.push({
+        name: name,
+        contours: contours,
+        filled: shape.filled !== false,
+        stroked: shape.stroked === true,
+        strokeWidth: strokeWidth,
+        color: demoColor(shape.color, [0, 0, 0])
+      });
+    }
+    return out;
+  }
+
+  function ensureDemoArtboard(doc, width, height) {
+    var index = findArtboardIndex(doc, DEMO_ARTBOARD_NAME);
+    if (index >= 0) {
+      var existing = doc.artboards[index].artboardRect;
+      var left = existing[0];
+      var top = existing[1];
+      try {
+        doc.artboards[index].artboardRect = [left, top, left + width, top - height];
+      } catch (ignoreRect) {}
+      doc.artboards.setActiveArtboardIndex(index);
+      return { index: index, rect: doc.artboards[index].artboardRect, created: false };
+    }
+    var maxRight = null;
+    var maxTop = null;
+    for (var i = 0; i < doc.artboards.length; i++) {
+      var r = doc.artboards[i].artboardRect;
+      if (maxRight === null || r[2] > maxRight) maxRight = r[2];
+      if (maxTop === null || r[1] > maxTop) maxTop = r[1];
+    }
+    var newLeft = maxRight === null ? 0 : maxRight + 100;
+    var newTop = maxTop === null ? height : maxTop;
+    var newRect = [newLeft, newTop, newLeft + width, newTop - height];
+    var added = doc.artboards.add(newRect);
+    try { added.name = DEMO_ARTBOARD_NAME; } catch (ignoreName) {}
+    index = findArtboardIndex(doc, DEMO_ARTBOARD_NAME);
+    if (index < 0) index = doc.artboards.length - 1;
+    doc.artboards.setActiveArtboardIndex(index);
+    return { index: index, rect: doc.artboards[index].artboardRect, created: true };
+  }
+
+  function clearDemoLayer(layer) {
+    while (layer.pageItems.length > 0) {
+      layer.pageItems[0].remove();
+    }
+    if (layer.compoundPathItems) {
+      for (var i = layer.compoundPathItems.length - 1; i >= 0; i--) {
+        try { layer.compoundPathItems[i].remove(); } catch (ignoreCompoundRemove) {}
+      }
+    }
+  }
+
+  function drawDemoShape(layer, shape, toAiX, toAiY, shapeIndex, warnings) {
+    var result = { contours: 0, points: 0, paths: 0 };
+    var contours = shape.contours;
+    if (!contours || contours.length === 0) return result;
+    var container = layer;
+    var compound = null;
+    if (contours.length > 1 && layer.compoundPathItems && typeof layer.compoundPathItems.add === "function") {
+      compound = layer.compoundPathItems.add();
+      container = compound;
+    }
+    for (var c = 0; c < contours.length; c++) {
+      var data = contourToAi(contours[c], toAiX, toAiY);
+      if (!data) {
+        if (warnings.length < 50) {
+          warnings.push("Demo shape " + (shapeIndex + 1) + " contour " + (c + 1) + " was skipped (no on-curve start point).");
+        }
+        continue;
+      }
+      var path = container.pathItems.add();
+      path.setEntirePath(data.anchors);
+      path.closed = data.closed;
+      for (var p = 0; p < data.anchors.length; p++) {
+        var pp = path.pathPoints[p];
+        pp.leftDirection = data.lefts[p];
+        pp.rightDirection = data.rights[p];
+        try {
+          pp.pointType = data.smooths[p] ? PointType.SMOOTHPOINT : PointType.CORNERPOINT;
+        } catch (ignorePointType) {}
+      }
+      path.filled = shape.filled === true;
+      path.stroked = shape.stroked === true;
+      try {
+        if (typeof RGBColor !== "undefined") {
+          var color = new RGBColor();
+          color.red = shape.color[0];
+          color.green = shape.color[1];
+          color.blue = shape.color[2];
+          if (path.filled) path.fillColor = color;
+          if (path.stroked) path.strokeColor = color;
+        }
+      } catch (ignoreColor) {}
+      if (path.stroked) {
+        try { path.strokeWidth = shape.strokeWidth; } catch (ignoreStroke) {}
+      }
+      var suffix = contours.length > 1 ? " contour " + (c + 1) : "";
+      try { path.name = shape.name + suffix; } catch (ignorePathName) {}
+      result.contours++;
+      result.points += data.anchors.length;
+      result.paths++;
+    }
+    if (compound && result.paths === 0) {
+      try { compound.remove(); } catch (ignoreRemove) {}
+    }
+    return result;
+  }
+
+  function drawDemoArtboard(doc, payload, warnings) {
+    var width = demoDimension(payload.width, 1920, "Demo artboard width");
+    var height = demoDimension(payload.height, 1080, "Demo artboard height");
+    var shapes = validateDemoShapes(payload.shapes);
+    var previousLayer = null;
+    try { previousLayer = doc.activeLayer; } catch (ignorePrevLayer) {}
+    var result = null;
+    try {
+      var layer = ensureLayer(doc, DEMO_LAYER_NAME);
+      layer.locked = false;
+      clearDemoLayer(layer);
+      try { doc.activeLayer = layer; } catch (ignoreActiveLayer) {}
+      var artboard = ensureDemoArtboard(doc, width, height);
+      var rect = artboard.rect;
+      var rectWidth = rect[2] - rect[0];
+      var rectHeight = rect[1] - rect[3];
+      if (!(rectWidth > 0) || !(rectHeight > 0)) throw new Error("Demo artboard has an invalid rectangle.");
+      var sx = rectWidth / width;
+      var sy = rectHeight / height;
+      var rectLeft = rect[0];
+      var rectTop = rect[1];
+      function toAiX(value) { return rectLeft + value * sx; }
+      function toAiY(value) { return rectTop - value * sy; }
+      var totalContours = 0;
+      var totalPoints = 0;
+      var totalPaths = 0;
+      var drawnShapes = 0;
+      for (var i = 0; i < shapes.length; i++) {
+        var drawn = drawDemoShape(layer, shapes[i], toAiX, toAiY, i, warnings);
+        if (drawn.contours > 0) drawnShapes++;
+        totalContours += drawn.contours;
+        totalPoints += drawn.points;
+        totalPaths += drawn.paths;
+      }
+      result = {
+        artboardName: DEMO_ARTBOARD_NAME,
+        artboardIndex: artboard.index,
+        layerName: DEMO_LAYER_NAME,
+        shapeCount: drawnShapes,
+        contourCount: totalContours,
+        pointCount: totalPoints,
+        pathItemCount: totalPaths,
+        width: width,
+        height: height,
+        created: artboard.created
+      };
+    } finally {
+      if (previousLayer) {
+        try { doc.activeLayer = previousLayer; } catch (ignoreRestoreLayer) {}
+      }
+    }
+    return result;
+  }
+
   function okResponse(action, data, docInfo, warnings) {
     return { ok: true, action: action, document: docInfo, data: data, warnings: warnings || [] };
   }
@@ -482,7 +702,7 @@
       return errorResponse("", "INVALID_REQUEST", "Unsupported protocol or malformed request.");
     }
     var action = String(req.action || "drawGlyph");
-    if (action !== "drawGlyph" && action !== "highlightMismatch") {
+    if (action !== "drawGlyph" && action !== "highlightMismatch" && action !== "drawDemoArtboard") {
       return errorResponse(action, "UNKNOWN_ACTION", 'Unknown draw bridge action "' + action + '".', null);
     }
     var doc = app.documents.length > 0 ? app.activeDocument : null;
@@ -505,6 +725,17 @@
       } catch (errHighlight) {
         var highlightMessage = errHighlight && errHighlight.message ? String(errHighlight.message) : String(errHighlight);
         return errorResponse(action, "DRAW_FAILED", highlightMessage, docInfo);
+      }
+    }
+    if (action === "drawDemoArtboard") {
+      try {
+        var demoData = withDocumentCoordinates(function () {
+          return drawDemoArtboard(doc, payload, warnings);
+        });
+        return okResponse(action, demoData, docInfo, warnings);
+      } catch (errDemo) {
+        var demoMessage = errDemo && errDemo.message ? String(errDemo.message) : String(errDemo);
+        return errorResponse(action, "DRAW_FAILED", demoMessage, docInfo);
       }
     }
     var glyph = payload.glyph && typeof payload.glyph === "object" ? payload.glyph : null;
