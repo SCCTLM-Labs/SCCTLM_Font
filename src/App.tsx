@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { BridgeError, CepClient } from './bridge/cep-client';
 import { createCepFs, getCepNode } from './bridge/node-fs';
+import { buildDirectGlyphFromPreset, buildDirectGlyphsFromUnits } from './core/batch-assign';
 import { extractGuideMetrics, transformGlyphUnit, type GuideMetrics } from './core/coord-transform';
+import { decomposeGlyph, flattenGlyphContours, generateVietnameseInStore } from './core/diacritic-composer';
 import { UfoStore } from './core/ufo-store';
 import type { AiGlyphUnit, DocumentInfo, FontInfo, GuideLine, UfoGlyph } from './core/types';
+import type { UnicodePresetEntry } from './data/unicode-presets';
+import { AnchorEditor } from './ui/AnchorEditor';
 import { OutlinePreview } from './ui/OutlinePreview';
+import { UnicodeGrid } from './ui/UnicodeGrid';
 
 function defaultWorkspacePath(): string {
   const node = getCepNode();
@@ -57,6 +62,12 @@ function buildUfoGlyph(unit: AiGlyphUnit, name: string, unicodeHex: string, metr
   return { glyph, warnings: result.warnings };
 }
 
+function glyphMapFromList(list: UfoGlyph[]): Record<string, UfoGlyph> {
+  const map: Record<string, UfoGlyph> = {};
+  for (const glyph of list) map[glyph.name] = glyph;
+  return map;
+}
+
 function defaultFontInfo(metrics: GuideMetrics): FontInfo {
   return {
     familyName: 'SCCTLM Font',
@@ -90,6 +101,8 @@ export function App() {
   const [loadedGlyphName, setLoadedGlyphName] = useState<string | null>(null);
   const [workspacePath, setWorkspacePath] = useState(() => defaultWorkspacePath());
   const [bridgeWarnings, setBridgeWarnings] = useState<string[]>([]);
+  const [editorGlyphName, setEditorGlyphName] = useState<string | null>(null);
+  const storeRef = useRef<UfoStore | null>(null);
 
   const metrics = useMemo(() => extractGuideMetrics(guides), [guides]);
 
@@ -131,6 +144,11 @@ export function App() {
     return names.length > 0 ? glyphs[names[0]] : null;
   }, [imported, glyphs, loadedGlyphName]);
 
+  const editorGlyph = useMemo<UfoGlyph | null>(() => {
+    if (editorGlyphName && glyphs[editorGlyphName]) return glyphs[editorGlyphName];
+    return loadedGlyph;
+  }, [editorGlyphName, glyphs, loadedGlyph]);
+
   const warnings = useMemo(() => {
     const all = [...bridgeWarnings, ...metrics.warnings, ...(imported?.warnings ?? [])];
     return [...new Set(all)];
@@ -147,6 +165,152 @@ export function App() {
       setBusy(false);
     }
   }, []);
+
+  const ensureStore = async (): Promise<UfoStore> => {
+    const target = workspacePath.trim();
+    if (!target) throw new Error('Workspace path is empty.');
+    const node = getCepNode();
+    if (!node) throw new Error('Workspace operations require the CEP Node runtime (open inside Illustrator).');
+    if (storeRef.current) return storeRef.current;
+    const fs = createCepFs(target);
+    let store: UfoStore;
+    if (await fs.exists('metainfo.plist')) {
+      store = await UfoStore.open(fs);
+      const doc = await store.toDocument();
+      const merged = glyphMapFromList(doc.glyphs);
+      for (const [name, glyph] of Object.entries(glyphs)) merged[name] = glyph;
+      if (Object.keys(glyphs).length > 0) await store.saveGlyphs(Object.values(glyphs));
+      setGlyphs(merged);
+    } else {
+      store = await UfoStore.create(fs, defaultFontInfo(metrics), Object.values(glyphs));
+    }
+    storeRef.current = store;
+    return store;
+  };
+
+  const persistGlyphs = async (list: UfoGlyph[]): Promise<void> => {
+    if (list.length === 0) return;
+    const store = await ensureStore();
+    await store.saveGlyphs(list);
+  };
+
+  const handleAssignCell = (entry: UnicodePresetEntry) =>
+    run(async () => {
+      if (!client) return;
+      let sourceUnits = units;
+      if (sourceUnits.length === 0) {
+        const res = await client.importSelection();
+        setDocInfo(res.document);
+        setGuides(res.guides);
+        sourceUnits = res.units;
+        setUnits(res.units);
+        setSelectedUnit(0);
+        setBridgeWarnings(res.warnings);
+      }
+      const unit = sourceUnits[selectedUnit] ?? sourceUnits[0];
+      if (!unit) throw new Error('Select artwork in Illustrator first (PathItem, CompoundPathItem or GroupItem).');
+      const built = buildDirectGlyphFromPreset(unit, entry, metrics);
+      await persistGlyphs([built.glyph]);
+      setGlyphs((prev) => ({ ...prev, [built.glyph.name]: built.glyph }));
+      setEditorGlyphName(built.glyph.name);
+      setLoadedGlyphName(built.glyph.name);
+      setBridgeWarnings((prev) => [...new Set([...prev, ...built.warnings])]);
+      setStatus({
+        kind: 'info',
+        message: `Assigned "${built.glyph.name}" from Illustrator selection as direct Mode A outlines.`,
+      });
+    });
+
+  const handleBatchAssign = (sequence: string) =>
+    run(async () => {
+      if (!client) return;
+      const res = await client.importSelection();
+      setDocInfo(res.document);
+      setGuides(res.guides);
+      setUnits(res.units);
+      setSelectedUnit(0);
+      const importWarnings = res.warnings;
+      const result = buildDirectGlyphsFromUnits(res.units, sequence, metrics);
+      if (result.glyphs.length === 0) {
+        throw new Error('No glyphs were assigned: select artwork and enter a matching character sequence.');
+      }
+      await persistGlyphs(result.glyphs);
+      setGlyphs((prev) => {
+        const next = { ...prev };
+        for (const glyph of result.glyphs) next[glyph.name] = glyph;
+        return next;
+      });
+      setEditorGlyphName(result.glyphs[0].name);
+      setLoadedGlyphName(result.glyphs[0].name);
+      setBridgeWarnings([...new Set([...importWarnings, ...result.warnings])]);
+      setStatus({
+        kind: 'info',
+        message: `Batch assigned ${result.glyphs.length} glyph(s) row-by-row from the Illustrator selection.`,
+      });
+    });
+
+  const handleGenerateVietnamese = () =>
+    run(async () => {
+      const store = await ensureStore();
+      const result = await generateVietnameseInStore(store);
+      const doc = await store.toDocument();
+      setGlyphs(glyphMapFromList(doc.glyphs));
+      setBridgeWarnings(result.warnings);
+      const parts = [`Generated ${result.savedNames.length} Vietnamese component glyph(s)`];
+      if (result.preservedDirect.length > 0) parts.push(`preserved ${result.preservedDirect.length} direct glyph(s)`);
+      if (result.skipped.length > 0) parts.push(`skipped ${result.skipped.length} (see warnings)`);
+      setStatus({ kind: 'info', message: `${parts.join(', ')}.` });
+    });
+
+  const handleDecompose = (name: string) =>
+    run(async () => {
+      const glyph = glyphs[name];
+      if (!glyph || !glyph.components || glyph.components.length === 0) return;
+      const decomposed = decomposeGlyph(glyph, glyphs);
+      await persistGlyphs([decomposed]);
+      setGlyphs((prev) => ({ ...prev, [decomposed.name]: decomposed }));
+      setEditorGlyphName(name);
+      setStatus({ kind: 'info', message: `Decomposed "${name}" to direct Mode A outlines.` });
+    });
+
+  const handleSendToAI = (name: string) =>
+    run(async () => {
+      if (!client) return;
+      const glyph = glyphs[name];
+      if (!glyph) throw new Error(`Glyph "${name}" is empty; assign or generate it first.`);
+      const flattenWarnings: string[] = [];
+      const contours = flattenGlyphContours(glyph, glyphs, flattenWarnings);
+      if (contours.length === 0) throw new Error(`Glyph "${name}" has no outline to draw.`);
+      const res = await client.drawGlyph({
+        glyph: {
+          name: glyph.name,
+          advanceWidth: glyph.advanceWidth,
+          contours,
+          ...(glyph.unicodes ? { unicodes: glyph.unicodes } : {}),
+        },
+        unitsPerEm: metrics.unitsPerEm,
+        aiEmSize: metrics.aiEmSize,
+        ascender: metrics.ascender ?? undefined,
+        descender: metrics.descender ?? undefined,
+        xHeight: metrics.xHeight ?? undefined,
+        capHeight: metrics.capHeight ?? undefined,
+      });
+      setBridgeWarnings([...new Set([...flattenWarnings, ...res.warnings])]);
+      setStatus({
+        kind: 'info',
+        message: `Drew ${res.glyphName} onto ${res.artboardName} (${res.contourCount} contour(s), ${res.pointCount} point(s)).`,
+      });
+    });
+
+  const handleGlyphChange = (updated: UfoGlyph) => {
+    setGlyphs((prev) => ({ ...prev, [updated.name]: updated }));
+    setEditorGlyphName(updated.name);
+    if (storeRef.current) {
+      storeRef.current.saveGlyph(updated).catch((err) => {
+        setStatus({ kind: 'error', message: describeError(err) });
+      });
+    }
+  };
 
   const handleCreateGuides = () =>
     run(async () => {
@@ -194,9 +358,11 @@ export function App() {
       if (all.length === 0) throw new Error('Nothing to save: import a glyph or load a workspace first.');
       const fs = createCepFs(target);
       const info = defaultFontInfo(metrics);
-      await UfoStore.create(fs, info, all);
+      const store = await UfoStore.create(fs, info, all);
+      storeRef.current = store;
       setGlyphs(merged);
       setLoadedGlyphName(loadedGlyph ? loadedGlyph.name : null);
+      setEditorGlyphName(loadedGlyph ? loadedGlyph.name : null);
       setStatus({ kind: 'info', message: `Saved ${all.length} glyph(s) to ${target}` });
     });
 
@@ -208,12 +374,14 @@ export function App() {
       if (!node) throw new Error('Loading requires the CEP Node runtime (open inside Illustrator).');
       const fs = createCepFs(target);
       const store = await UfoStore.open(fs);
+      storeRef.current = store;
       const doc = await store.toDocument();
       const map: Record<string, UfoGlyph> = {};
       for (const glyph of doc.glyphs) map[glyph.name] = glyph;
       setGlyphs(map);
       setUnits([]);
       setLoadedGlyphName(doc.glyphs[0]?.name ?? null);
+      setEditorGlyphName(doc.glyphs[0]?.name ?? null);
       if (doc.glyphs[0]) {
         setGlyphName(doc.glyphs[0].name);
         if (doc.glyphs[0].unicodes && doc.glyphs[0].unicodes.length > 0) {
@@ -316,13 +484,29 @@ export function App() {
         )}
       </section>
 
+      <UnicodeGrid
+        glyphs={glyphs}
+        busy={busy}
+        onAssignCell={handleAssignCell}
+        onBatchAssign={handleBatchAssign}
+        onGenerateVietnamese={handleGenerateVietnamese}
+        onSendToAI={handleSendToAI}
+        onDecompose={handleDecompose}
+        onSelectGlyph={setEditorGlyphName}
+      />
+
+      <AnchorEditor glyph={editorGlyph} glyphs={glyphs} busy={busy} onSaveGlyph={handleGlyphChange} />
+
       <section className="space-y-2 rounded-lg border border-neutral-700 bg-neutral-800/60 p-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">UFO v3 workspace</h2>
         <label className="block space-y-1 text-[11px] text-neutral-400">
           Workspace folder (.scctlm)
           <input
             value={workspacePath}
-            onChange={(e) => setWorkspacePath(e.target.value)}
+            onChange={(e) => {
+              setWorkspacePath(e.target.value);
+              storeRef.current = null;
+            }}
             spellCheck={false}
             className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1.5 font-mono text-[11px] text-neutral-100 outline-none focus:border-sky-600"
           />
