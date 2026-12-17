@@ -1,0 +1,23 @@
+[project]
+name = "scctlm-font-compiler"
+version = "0.1.0"
+description = "Standalone UFO v3 -> OpenType CFF compiler sidecar for SCCTLM_Font"
+requires-python = ">=3.11"
+dependencies = [
+    "defusedxml==0.7.1",
+    "fontMath==0.11.0",
+    "fonttools==4.69.1",
+    "ufo2ft==3.11.0",
+    "ufoLib2==0.19.1",
+    "ufoProcessor==1.14.2",
+]
+
+[dependency-groups]
+dev = [
+    "pip-audit==2.10.1",
+    "pytest==9.2.0",
+    "pyinstaller==6.22.3",
+]
+
+[tool.uv]
+package = false
