@@ -18,6 +18,7 @@ import { KerningInspector } from './ui/KerningInspector';
 import { OutlinePreview } from './ui/OutlinePreview';
 import { ProofingCanvas, type SelectedPair } from './ui/ProofingCanvas';
 import { UnicodeGrid } from './ui/UnicodeGrid';
+import { ExportModal } from './ui/ExportModal';
 
 function defaultWorkspacePath(): string {
   const node = getCepNode();
@@ -136,8 +137,10 @@ export function App() {
   const [proofingMode, setProofingMode] = useState<'paragraph' | 'waterfall'>('paragraph');
   const [selectedPair, setSelectedPair] = useState<SelectedPair | null>(null);
   const [selectedGlyphName, setSelectedGlyphName] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
 
   const metrics = useMemo(() => extractGuideMetrics(guides), [guides]);
+  const [fontInfo, setFontInfo] = useState<FontInfo>(() => defaultFontInfo(metrics));
 
   useEffect(() => {
     if (!client) return;
@@ -210,6 +213,7 @@ export function App() {
     if (await fs.exists('metainfo.plist')) {
       store = await UfoStore.open(fs);
       const doc = await store.toDocument();
+      setFontInfo(doc.info);
       const current = kerningStore.getState();
       const merged = glyphMapFromList(doc.glyphs);
       for (const [name, glyph] of Object.entries(current.glyphs)) merged[name] = glyph;
@@ -504,7 +508,21 @@ export function App() {
       const all = Object.values(merged);
       if (all.length === 0) throw new Error('Nothing to save: import a glyph or load a workspace first.');
       const fs = createCepFs(target);
-      const info = defaultFontInfo(metrics);
+      const baseInfo = defaultFontInfo(metrics);
+      const info: FontInfo = {
+        ...baseInfo,
+        ...fontInfo,
+        unitsPerEm: metrics.unitsPerEm,
+        ascender: fontInfo.ascender ?? metrics.ascender ?? 800,
+        descender: fontInfo.descender ?? metrics.descender ?? -200,
+        xHeight: fontInfo.xHeight ?? metrics.xHeight ?? 500,
+        capHeight: fontInfo.capHeight ?? metrics.capHeight ?? 700,
+        lib: {
+          ...(baseInfo.lib ?? {}),
+          ...(fontInfo.lib ?? {}),
+          'com.scctlm.font': { aiEmSize: metrics.aiEmSize },
+        },
+      };
       const store = await UfoStore.create(fs, info, all);
       storeRef.current = store;
       updateGlyphs(merged);
@@ -529,6 +547,7 @@ export function App() {
       const store = await UfoStore.open(fs);
       storeRef.current = store;
       const doc = await store.toDocument();
+      setFontInfo(doc.info);
       const map: Record<string, UfoGlyph> = {};
       for (const glyph of doc.glyphs) map[glyph.name] = glyph;
       const loadedKerning = await store.loadKerning();
@@ -824,6 +843,39 @@ export function App() {
           </span>
         </div>
       </section>
+
+      <section className="space-y-2 rounded-lg border border-neutral-700 bg-neutral-800/60 p-3">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Static OTF export</h2>
+          <span className="text-[11px] text-neutral-500">
+            {Object.keys(glyphs).length} glyph(s) · {Object.keys(kerningState.groups).length} group(s)
+          </span>
+        </div>
+        <p className="text-[11px] text-neutral-400">
+          Compile the saved .scctlm workspace to a static CFF .otf with Vietnamese-safe vertical metrics,
+          GPOS kern/mark/mkmk and GSUB ccmp. Use Dev Test Build to bypass Windows font locks and Illustrator&apos;s
+          AdobeFnt*.lst cache.
+        </p>
+        <button
+          type="button"
+          onClick={() => setExportOpen(true)}
+          disabled={busy}
+          className="rounded-md bg-emerald-700 px-3 py-2 text-xs font-medium hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Export Static .otf…
+        </button>
+      </section>
+
+      {exportOpen && (
+        <ExportModal
+          open={exportOpen}
+          onClose={() => setExportOpen(false)}
+          glyphs={glyphs}
+          fontInfo={fontInfo}
+          workspacePath={workspacePath}
+          onMetadataChange={setFontInfo}
+        />
+      )}
     </div>
   );
 }
