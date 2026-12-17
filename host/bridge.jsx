@@ -1,0 +1,455 @@
+// SCCTLM Font ExtendScript bridge (ES3-safe, Illustrator CC 2022+ / CEP 11-12).
+// Protocol: SCCTLMFontBridge(requestPath) reads <temp>/scctlm-font-ipc/<hex>.req.json,
+// executes one allow-listed action, writes <same>.res.json and returns "OK".
+// No payload strings are ever evaluated; the only evalScript argument is the temp path.
+// All geometry reads pin CoordinateSystem.DOCUMENTCOORDINATESYSTEM and restore it in finally.
+
+(function (global) {
+  var PROTOCOL = 1;
+  var IPC_DIR_NAME = "scctlm-font-ipc";
+  var GUIDES_LAYER_NAME = "SCCTLM_Guides";
+  var REQ_NAME = /^[a-f0-9]{32}\.req\.json$/;
+  var MAX_DEPTH = 32;
+  var MAX_POINTS_PER_CONTOUR = 10000;
+  var MAX_TOTAL_POINTS = 50000;
+  var MAX_WARNINGS = 200;
+
+  function trim(text) {
+    return String(text).replace(/^\s+|\s+$/g, "");
+  }
+
+  function isArray(value) {
+    return Object.prototype.toString.call(value) === "[object Array]";
+  }
+
+  function hasOwn(obj, key) {
+    return Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
+  function pushWarning(list, message) {
+    if (list.length < MAX_WARNINGS) list.push(message);
+  }
+
+  function ipcDirPath() {
+    var temp = Folder.temp;
+    if (!temp) return null;
+    return temp.fsName + "/" + IPC_DIR_NAME;
+  }
+
+  function normalizeForCompare(pathText) {
+    return String(pathText).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  }
+
+  // Only accepts <Folder.temp>/scctlm-font-ipc/<32 hex>.req.json with an existing file.
+  function resolveRequestFile(reqPath) {
+    if (typeof reqPath !== "string" || reqPath.length === 0 || reqPath.length > 1024) return null;
+    var dirPath = ipcDirPath();
+    if (!dirPath) return null;
+    var dirFolder = Folder(dirPath);
+    if (!dirFolder.exists) return null;
+    var file = File(reqPath);
+    if (!file.exists) return null;
+    var parent = file.parent;
+    if (!parent) return null;
+    if (normalizeForCompare(parent.fsName) !== normalizeForCompare(dirFolder.fsName)) return null;
+    if (!REQ_NAME.test(file.name)) return null;
+    return file;
+  }
+
+  function readJsonFile(file) {
+    file.encoding = "UTF-8";
+    if (!file.open("r")) throw new Error("Cannot open request file: " + file.error);
+    var text;
+    try {
+      text = file.read();
+    } finally {
+      file.close();
+    }
+    if (text.charCodeAt(0) === 0xfeff) text = text.substring(1);
+    return JSON.parse(text);
+  }
+
+  function writeJsonFile(absPath, value) {
+    var file = File(absPath);
+    if (file.exists) {
+      try { file.remove(); } catch (ignore) {}
+    }
+    file.encoding = "UTF-8";
+    if (!file.open("w")) throw new Error("Cannot open response file: " + file.error);
+    try {
+      file.write(JSON.stringify(value));
+    } finally {
+      file.close();
+    }
+  }
+
+  function documentInfo(doc) {
+    if (!doc) return null;
+    var name = "";
+    var full = "";
+    try { name = String(doc.name); } catch (ignoreName) {}
+    try {
+      if (doc.saved && doc.fullName) full = String(doc.fullName.fsName);
+    } catch (ignoreFull) {}
+    return { id: name + "|" + full, name: name };
+  }
+
+  function withDocumentCoordinates(fn) {
+    var previous = app.coordinateSystem;
+    app.coordinateSystem = CoordinateSystem.DOCUMENTCOORDINATESYSTEM;
+    try {
+      return fn();
+    } finally {
+      app.coordinateSystem = previous;
+    }
+  }
+
+  function vec(pair) {
+    return [Number(pair[0]), Number(pair[1])];
+  }
+
+  function isFiniteVec(pair) {
+    return isFinite(pair[0]) && isFinite(pair[1]);
+  }
+
+  function findLayer(doc, name) {
+    var layers = doc.layers;
+    for (var i = 0; i < layers.length; i++) {
+      if (layers[i].name === name) return layers[i];
+    }
+    return null;
+  }
+
+  function readGuides(doc, warnings) {
+    var out = [];
+    var layer = findLayer(doc, GUIDES_LAYER_NAME);
+    if (!layer) return out;
+    var paths;
+    try {
+      paths = layer.pathItems;
+    } catch (err) {
+      pushWarning(warnings, "Cannot read " + GUIDES_LAYER_NAME + " layer: " + (err && err.message ? err.message : String(err)));
+      return out;
+    }
+    for (var i = 0; i < paths.length; i++) {
+      var item = paths[i];
+      var isGuide = false;
+      try { isGuide = item.guides === true; } catch (ignoreGuide) {}
+      if (!isGuide) continue;
+      var name = "";
+      try { name = trim(item.name || ""); } catch (ignoreName) {}
+      if (!name) continue;
+      var pts = item.pathPoints;
+      if (!pts || pts.length < 2) {
+        pushWarning(warnings, 'Guide "' + name + '" has fewer than two points; ignored.');
+        continue;
+      }
+      var from = vec(pts[0].anchor);
+      var to = vec(pts[pts.length - 1].anchor);
+      if (!isFiniteVec(from) || !isFiniteVec(to)) {
+        pushWarning(warnings, 'Guide "' + name + '" has invalid coordinates; ignored.');
+        continue;
+      }
+      if (Math.abs(to[0] - from[0]) < 0.01 && Math.abs(to[1] - from[1]) < 0.01) {
+        pushWarning(warnings, 'Guide "' + name + '" is degenerate (zero length); ignored.');
+        continue;
+      }
+      out.push({ name: name, from: from, to: to });
+    }
+    return out;
+  }
+
+  function readPathContour(item, warnings, state) {
+    if (item.guides === true) return null;
+    if (item.clipping === true) return null;
+    if (item.hidden === true) return null;
+    if (item.locked === true) return null;
+
+    var label = "";
+    try { label = String(item.name || ""); } catch (ignoreName) {}
+    if (label) label = ' "' + label + '"';
+
+    var stroked = false;
+    var strokeWidth = 0;
+    try { stroked = item.stroked === true; strokeWidth = Number(item.strokeWidth || 0); } catch (ignoreStroke) {}
+    if (stroked && strokeWidth > 0) {
+      pushWarning(warnings, "Path" + label + " has a live " + strokeWidth + " pt stroke; expand the stroke so the outline matches.");
+    }
+
+    var points = item.pathPoints;
+    if (!points || points.length === 0) return null;
+    if (points.length > MAX_POINTS_PER_CONTOUR) {
+      pushWarning(warnings, "Path" + label + " has " + points.length + " points (limit " + MAX_POINTS_PER_CONTOUR + "); skipped.");
+      return null;
+    }
+    if (state.pointCount + points.length > MAX_TOTAL_POINTS) {
+      pushWarning(warnings, "Selection exceeds " + MAX_TOTAL_POINTS + " points; remaining paths skipped.");
+      state.truncated = true;
+      return null;
+    }
+
+    var outPoints = [];
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      var anchor = vec(p.anchor);
+      var left = vec(p.leftDirection);
+      var right = vec(p.rightDirection);
+      if (!isFiniteVec(anchor) || !isFiniteVec(left) || !isFiniteVec(right)) {
+        pushWarning(warnings, "Path" + label + " has non-finite point coordinates; skipped.");
+        return null;
+      }
+      var smooth = false;
+      try { smooth = p.pointType === PointType.SMOOTHPOINT; } catch (ignorePointType) {}
+      outPoints.push({ a: anchor, l: left, r: right, smooth: smooth });
+    }
+    state.pointCount += points.length;
+    return { closed: item.closed === true, points: outPoints };
+  }
+
+  function collectCompound(item, unit, warnings, state, depth) {
+    if (depth > MAX_DEPTH) {
+      pushWarning(warnings, "Group nesting exceeds " + MAX_DEPTH + " levels; skipped.");
+      return;
+    }
+    var paths = item.pathItems;
+    if (!paths) return;
+    for (var i = 0; i < paths.length; i++) {
+      if (state.truncated) return;
+      var child = paths[i];
+      if (child.clipping === true) continue;
+      var contour = readPathContour(child, warnings, state);
+      if (contour) unit.contours.push(contour);
+    }
+  }
+
+  function collectGroupChildren(items, unit, warnings, state, depth) {
+    if (depth > MAX_DEPTH) {
+      pushWarning(warnings, "Group nesting exceeds " + MAX_DEPTH + " levels; skipped.");
+      return;
+    }
+    for (var i = 0; i < items.length; i++) {
+      if (state.truncated) return;
+      var it = items[i];
+      var type = it.typename;
+      if (it.hidden === true || it.locked === true) continue;
+      if (type === "PathItem") {
+        if (it.guides === true || it.clipping === true) continue;
+        var contour = readPathContour(it, warnings, state);
+        if (contour) unit.contours.push(contour);
+      } else if (type === "CompoundPathItem") {
+        if (it.clipping === true) continue;
+        collectCompound(it, unit, warnings, state, depth + 1);
+      } else if (type === "GroupItem") {
+        collectGroupChildren(it.pageItems, unit, warnings, state, depth + 1);
+      } else if (type === "TextFrame") {
+        pushWarning(warnings, 'TextFrame "' + String(it.name || "") + '" is not outlined; use Type > Create Outlines before importing.');
+      } else if (type === "RasterItem" || type === "PlacedItem") {
+        pushWarning(warnings, 'Raster or placed item "' + String(it.name || "") + '" cannot be imported into a glyph.');
+      } else {
+        pushWarning(warnings, 'Item of type "' + type + '" is not supported and was skipped.');
+      }
+    }
+  }
+
+  function createOneGuide(layer, name, from, to) {
+    var path = layer.pathItems.add();
+    path.setEntirePath([from, to]);
+    path.guides = true;
+    path.name = name;
+    path.filled = false;
+    path.stroked = false;
+    return path;
+  }
+
+  function ensureGuidesSpecs(rect) {
+    var left = rect[0], top = rect[1], right = rect[2], bottom = rect[3];
+    var width = right - left;
+    var height = top - bottom;
+    var baseline = bottom + Math.round(height * 0.15);
+    var ascender = top - Math.round(height * 0.05);
+    var descender = bottom + Math.round(height * 0.05);
+    var xHeight = baseline + Math.round((ascender - baseline) * 0.5);
+    var capHeight = baseline + Math.round((ascender - baseline) * 0.7);
+    var originX = left + Math.round(width * 0.1);
+    var advanceX = left + Math.round(width * 0.6);
+    return [
+      { name: "baseline", from: [left, baseline], to: [right, baseline] },
+      { name: "ascender", from: [left, ascender], to: [right, ascender] },
+      { name: "descender", from: [left, descender], to: [right, descender] },
+      { name: "xheight", from: [left, xHeight], to: [right, xHeight] },
+      { name: "capheight", from: [left, capHeight], to: [right, capHeight] },
+      { name: "origin", from: [originX, top], to: [originX, bottom] },
+      { name: "advance", from: [advanceX, top], to: [advanceX, bottom] }
+    ];
+  }
+
+  function actionCreateGuides(doc) {
+    var warnings = [];
+    var artboardIndex = 0;
+    try { artboardIndex = doc.artboards.getActiveArtboardIndex(); } catch (ignoreIndex) {}
+    var rect = doc.artboards[artboardIndex].artboardRect;
+    var specs = ensureGuidesSpecs(rect);
+
+    var layer = findLayer(doc, GUIDES_LAYER_NAME);
+    if (!layer) {
+      layer = doc.layers.add();
+      layer.name = GUIDES_LAYER_NAME;
+    } else {
+      layer.locked = false;
+    }
+
+    var existing = {};
+    for (var i = 0; i < layer.pathItems.length; i++) {
+      var item = layer.pathItems[i];
+      var isGuide = false;
+      try { isGuide = item.guides === true; } catch (ignoreGuide) {}
+      if (isGuide && item.name) existing[String(item.name)] = true;
+    }
+
+    var created = [];
+    for (var s = 0; s < specs.length; s++) {
+      var spec = specs[s];
+      if (existing[spec.name]) continue;
+      createOneGuide(layer, spec.name, spec.from, spec.to);
+      created.push(spec.name);
+    }
+    layer.locked = true;
+
+    return { data: { guides: readGuides(doc, warnings), created: created }, warnings: warnings };
+  }
+
+  function actionImportSelection(doc) {
+    var warnings = [];
+    var units = [];
+    var selection;
+    try {
+      selection = doc.selection;
+    } catch (errSel) {
+      throw new Error("Cannot read document selection: " + (errSel && errSel.message ? errSel.message : String(errSel)));
+    }
+    var selectionCount = selection && selection.length ? selection.length : 0;
+    if (selectionCount === 0) {
+      pushWarning(warnings, "Nothing is selected. Select a glyph outline or group first.");
+    }
+
+    var state = { pointCount: 0, truncated: false };
+
+    withDocumentCoordinates(function () {
+      for (var i = 0; i < selectionCount; i++) {
+        if (state.truncated) break;
+        var it = selection[i];
+        var type = it.typename;
+        if (it.hidden === true || it.locked === true) continue;
+
+        if (type === "PathItem") {
+          if (it.guides === true || it.clipping === true) continue;
+          var unit = { kind: "path", name: String(it.name || ""), contours: [], warnings: [] };
+          var contour = readPathContour(it, unit.warnings, state);
+          if (contour) unit.contours.push(contour);
+          if (unit.contours.length > 0) units.push(unit);
+          else for (var w0 = 0; w0 < unit.warnings.length; w0++) pushWarning(warnings, unit.warnings[w0]);
+        } else if (type === "CompoundPathItem") {
+          if (it.clipping === true) continue;
+          var compound = { kind: "compound", name: String(it.name || ""), contours: [], warnings: [] };
+          collectCompound(it, compound, compound.warnings, state, 0);
+          if (compound.contours.length > 0) units.push(compound);
+          else for (var w1 = 0; w1 < compound.warnings.length; w1++) pushWarning(warnings, compound.warnings[w1]);
+        } else if (type === "GroupItem") {
+          var group = { kind: "group", name: String(it.name || ""), contours: [], warnings: [] };
+          collectGroupChildren(it.pageItems, group, group.warnings, state, 0);
+          if (group.contours.length > 0) units.push(group);
+          else for (var w2 = 0; w2 < group.warnings.length; w2++) pushWarning(warnings, group.warnings[w2]);
+        } else if (type === "TextFrame") {
+          pushWarning(warnings, 'TextFrame "' + String(it.name || "") + '" is not outlined; use Type > Create Outlines before importing.');
+        } else if (type === "RasterItem" || type === "PlacedItem") {
+          pushWarning(warnings, 'Raster or placed item "' + String(it.name || "") + '" cannot be imported into a glyph.');
+        } else {
+          pushWarning(warnings, 'Item of type "' + type + '" is not supported and was skipped.');
+        }
+      }
+    });
+
+    var guides = withDocumentCoordinates(function () {
+      return readGuides(doc, warnings);
+    });
+
+    return {
+      data: { units: units, guides: guides, warnings: warnings, selectionCount: selectionCount },
+      warnings: warnings
+    };
+  }
+
+  function okResponse(action, data, docInfo, warnings) {
+    return { ok: true, action: action, document: docInfo, data: data, warnings: warnings || [] };
+  }
+
+  function errorResponse(action, code, message, docInfo) {
+    return { ok: false, action: action, document: docInfo || null, error: { code: code, message: message } };
+  }
+
+  function handleRequest(req) {
+    if (!req || typeof req !== "object" || req.protocol !== PROTOCOL) {
+      return errorResponse("", "INVALID_REQUEST", "Unsupported protocol or malformed request.");
+    }
+    var action = String(req.action || "");
+    var doc = app.documents.length > 0 ? app.activeDocument : null;
+    var docInfo = documentInfo(doc);
+
+    if (action === "ping") {
+      var pingDoc = null;
+      try { pingDoc = docInfo; } catch (ignorePing) {}
+      return okResponse("ping", { version: String(app.version), document: pingDoc }, pingDoc, []);
+    }
+
+    if (!doc) return errorResponse(action, "NO_DOCUMENT", "No open Illustrator document.", null);
+
+    var expect = req.expectDocument;
+    if (expect && (expect.id !== docInfo.id || expect.name !== docInfo.name)) {
+      return errorResponse(action, "DOCUMENT_CHANGED", "Active document changed; refresh the panel and retry.", docInfo);
+    }
+
+    if (action === "createGuides") {
+      var guidesResult = actionCreateGuides(doc);
+      return okResponse(action, guidesResult.data, docInfo, guidesResult.warnings);
+    }
+    if (action === "importSelection") {
+      var importResult = actionImportSelection(doc);
+      return okResponse(action, importResult.data, docInfo, importResult.warnings);
+    }
+    return errorResponse(action, "UNKNOWN_ACTION", 'Unknown bridge action "' + action + '".', docInfo);
+  }
+
+  global.SCCTLMFontBridge = function (reqPath) {
+    var resPath = null;
+    var token = null;
+    try {
+      var reqFile = resolveRequestFile(reqPath);
+      if (!reqFile) return "ERR:INVALID_PATH";
+      token = reqFile.name.replace(/\.req\.json$/, "");
+      resPath = ipcDirPath() + "/" + token + ".res.json";
+      var req;
+      try {
+        req = readJsonFile(reqFile);
+      } catch (parseErr) {
+        writeJsonFile(resPath, errorResponse("", "INVALID_REQUEST", "Malformed request JSON: " + (parseErr && parseErr.message ? parseErr.message : String(parseErr)), null));
+        return "OK";
+      }
+      if (!req || req.id !== token) {
+        writeJsonFile(resPath, errorResponse("", "INVALID_REQUEST", "Request id does not match its filename.", null));
+        return "OK";
+      }
+      var response = handleRequest(req);
+      writeJsonFile(resPath, response);
+      return "OK";
+    } catch (err) {
+      var message = err && err.message ? String(err.message) : String(err);
+      if (resPath) {
+        try {
+          writeJsonFile(resPath, errorResponse("", "INTERNAL", message, null));
+          return "OK";
+        } catch (ignoreWrite) {}
+      }
+      return "ERR:" + message;
+    }
+  };
+}($.global));
