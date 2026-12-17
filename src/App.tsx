@@ -4,11 +4,19 @@ import { createCepFs, getCepNode } from './bridge/node-fs';
 import { buildDirectGlyphFromPreset, buildDirectGlyphsFromUnits } from './core/batch-assign';
 import { extractGuideMetrics, transformGlyphUnit, type GuideMetrics } from './core/coord-transform';
 import { decomposeGlyph, flattenGlyphContours, generateVietnameseInStore } from './core/diacritic-composer';
+import { KerningStore, type KerningState, type MetricField } from './core/kerning-store';
 import { UfoStore } from './core/ufo-store';
 import type { AiGlyphUnit, DocumentInfo, FontInfo, GuideLine, UfoGlyph } from './core/types';
+import {
+  VIETNAMESE_DIACRITIC_STRESS,
+  parseSavedProofingStrings,
+  withSavedProofingStrings,
+} from './data/proofing-presets';
 import type { UnicodePresetEntry } from './data/unicode-presets';
 import { AnchorEditor } from './ui/AnchorEditor';
+import { KerningInspector } from './ui/KerningInspector';
 import { OutlinePreview } from './ui/OutlinePreview';
+import { ProofingCanvas, type SelectedPair } from './ui/ProofingCanvas';
 import { UnicodeGrid } from './ui/UnicodeGrid';
 
 function defaultWorkspacePath(): string {
@@ -97,12 +105,37 @@ export function App() {
   const [selectedUnit, setSelectedUnit] = useState(0);
   const [glyphName, setGlyphName] = useState('A');
   const [unicodeHex, setUnicodeHex] = useState('0041');
-  const [glyphs, setGlyphs] = useState<Record<string, UfoGlyph>>({});
+  const kerningStore = useMemo(() => new KerningStore(), []);
+  const [kerningState, setKerningState] = useState<KerningState>(() => kerningStore.getState());
+  useEffect(() => {
+    const sync = () => setKerningState(kerningStore.getState());
+    sync();
+    return kerningStore.subscribe(sync);
+  }, [kerningStore]);
+  const glyphs = kerningState.glyphs;
+  const updateGlyphs = useCallback(
+    (updater: Record<string, UfoGlyph> | ((prev: Record<string, UfoGlyph>) => Record<string, UfoGlyph>)) => {
+      const prev = kerningStore.getState().glyphs;
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      kerningStore.replaceGlyphs(next);
+    },
+    [kerningStore],
+  );
   const [loadedGlyphName, setLoadedGlyphName] = useState<string | null>(null);
   const [workspacePath, setWorkspacePath] = useState(() => defaultWorkspacePath());
   const [bridgeWarnings, setBridgeWarnings] = useState<string[]>([]);
   const [editorGlyphName, setEditorGlyphName] = useState<string | null>(null);
   const storeRef = useRef<UfoStore | null>(null);
+  const persistChainRef = useRef<Promise<void>>(Promise.resolve());
+  const [proofingText, setProofingText] = useState(VIETNAMESE_DIACRITIC_STRESS);
+  const [proofingFontSize, setProofingFontSize] = useState(56);
+  const [proofingZoom, setProofingZoom] = useState(1);
+  const [proofingLineHeight, setProofingLineHeight] = useState(1.4);
+  const [proofingTracking, setProofingTracking] = useState(0);
+  const [proofingTheme, setProofingTheme] = useState<'dark' | 'light'>('dark');
+  const [proofingMode, setProofingMode] = useState<'paragraph' | 'waterfall'>('paragraph');
+  const [selectedPair, setSelectedPair] = useState<SelectedPair | null>(null);
+  const [selectedGlyphName, setSelectedGlyphName] = useState<string | null>(null);
 
   const metrics = useMemo(() => extractGuideMetrics(guides), [guides]);
 
@@ -177,12 +210,22 @@ export function App() {
     if (await fs.exists('metainfo.plist')) {
       store = await UfoStore.open(fs);
       const doc = await store.toDocument();
+      const current = kerningStore.getState();
       const merged = glyphMapFromList(doc.glyphs);
-      for (const [name, glyph] of Object.entries(glyphs)) merged[name] = glyph;
-      if (Object.keys(glyphs).length > 0) await store.saveGlyphs(Object.values(glyphs));
-      setGlyphs(merged);
+      for (const [name, glyph] of Object.entries(current.glyphs)) merged[name] = glyph;
+      if (Object.keys(current.glyphs).length > 0) await store.saveGlyphs(Object.values(current.glyphs));
+      const loadedKerning = await store.loadKerning();
+      const loadedGroups = await store.loadGroups();
+      const loadedLib = await store.loadLib();
+      kerningStore.resetState({
+        glyphs: merged,
+        kerning: Object.keys(current.kerning).length > 0 ? current.kerning : loadedKerning,
+        groups: Object.keys(current.groups).length > 0 ? current.groups : loadedGroups,
+        proofingStrings:
+          current.proofingStrings.length > 0 ? current.proofingStrings : parseSavedProofingStrings(loadedLib),
+      });
     } else {
-      store = await UfoStore.create(fs, defaultFontInfo(metrics), Object.values(glyphs));
+      store = await UfoStore.create(fs, defaultFontInfo(metrics), Object.values(kerningStore.getState().glyphs));
     }
     storeRef.current = store;
     return store;
@@ -193,6 +236,110 @@ export function App() {
     const store = await ensureStore();
     await store.saveGlyphs(list);
   };
+
+  const persistKerningState = useCallback(() => {
+    const ufo = storeRef.current;
+    if (!ufo) return;
+    persistChainRef.current = persistChainRef.current.then(async () => {
+      try {
+        await kerningStore.saveToUfo(ufo);
+      } catch (err) {
+        setStatus({ kind: 'error', message: describeError(err) });
+      }
+    });
+  }, [kerningStore]);
+
+  const handleSetPairKern = useCallback(
+    (left: string, right: string, value: number) => {
+      try {
+        kerningStore.setPairKern(left, right, value);
+        if (!kerningStore.isBatching()) persistKerningState();
+      } catch (err) {
+        setStatus({ kind: 'error', message: describeError(err) });
+      }
+    },
+    [kerningStore, persistKerningState],
+  );
+
+  const handleRemovePairKern = useCallback(
+    (left: string, right: string) => {
+      try {
+        if (kerningStore.removePairKern(left, right)) persistKerningState();
+      } catch (err) {
+        setStatus({ kind: 'error', message: describeError(err) });
+      }
+    },
+    [kerningStore, persistKerningState],
+  );
+
+  const handleSetGroupPairKern = useCallback(
+    (leftGroup: string, rightGroup: string, value: number) => {
+      handleSetPairKern(leftGroup, rightGroup, value);
+    },
+    [handleSetPairKern],
+  );
+
+  const handleSetMetric = useCallback(
+    (glyphName: string, field: MetricField, value: number) => {
+      try {
+        kerningStore.setMetric(glyphName, field, value);
+        if (!kerningStore.isBatching()) persistKerningState();
+      } catch (err) {
+        setStatus({ kind: 'error', message: describeError(err) });
+      }
+    },
+    [kerningStore, persistKerningState],
+  );
+
+  const handleAssignGlyphToGroup = useCallback(
+    (side: 1 | 2, glyphName: string, groupName: string | null) => {
+      try {
+        if (kerningStore.assignGlyphToGroup(side, glyphName, groupName)) persistKerningState();
+      } catch (err) {
+        setStatus({ kind: 'error', message: describeError(err) });
+      }
+    },
+    [kerningStore, persistKerningState],
+  );
+
+  const handleSetMetricLock = useCallback(
+    (glyphName: string, locked: boolean) => {
+      try {
+        if (kerningStore.setMetricLock(glyphName, locked)) persistKerningState();
+      } catch (err) {
+        setStatus({ kind: 'error', message: describeError(err) });
+      }
+    },
+    [kerningStore, persistKerningState],
+  );
+
+  const handleAddProofingString = useCallback(
+    (text: string) => {
+      if (kerningStore.addProofingString(text)) persistKerningState();
+    },
+    [kerningStore, persistKerningState],
+  );
+
+  const handleRemoveProofingString = useCallback(
+    (text: string) => {
+      if (kerningStore.removeProofingString(text)) persistKerningState();
+    },
+    [kerningStore, persistKerningState],
+  );
+
+  const handleSelectPair = useCallback((left: string, right: string) => {
+    setSelectedPair({ left, right });
+  }, []);
+  const handleBeginEdit = useCallback(() => kerningStore.beginBatch(), [kerningStore]);
+  const handleEndEdit = useCallback(() => {
+    if (kerningStore.endBatch()) persistKerningState();
+  }, [kerningStore, persistKerningState]);
+  const handleUndo = useCallback(() => {
+    if (kerningStore.undo()) persistKerningState();
+  }, [kerningStore, persistKerningState]);
+  const handleRedo = useCallback(() => {
+    if (kerningStore.redo()) persistKerningState();
+  }, [kerningStore, persistKerningState]);
 
   const handleAssignCell = (entry: UnicodePresetEntry) =>
     run(async () => {
@@ -211,7 +358,7 @@ export function App() {
       if (!unit) throw new Error('Select artwork in Illustrator first (PathItem, CompoundPathItem or GroupItem).');
       const built = buildDirectGlyphFromPreset(unit, entry, metrics);
       await persistGlyphs([built.glyph]);
-      setGlyphs((prev) => ({ ...prev, [built.glyph.name]: built.glyph }));
+      updateGlyphs((prev) => ({ ...prev, [built.glyph.name]: built.glyph }));
       setEditorGlyphName(built.glyph.name);
       setLoadedGlyphName(built.glyph.name);
       setBridgeWarnings((prev) => [...new Set([...prev, ...built.warnings])]);
@@ -235,7 +382,7 @@ export function App() {
         throw new Error('No glyphs were assigned: select artwork and enter a matching character sequence.');
       }
       await persistGlyphs(result.glyphs);
-      setGlyphs((prev) => {
+      updateGlyphs((prev) => {
         const next = { ...prev };
         for (const glyph of result.glyphs) next[glyph.name] = glyph;
         return next;
@@ -254,7 +401,7 @@ export function App() {
       const store = await ensureStore();
       const result = await generateVietnameseInStore(store);
       const doc = await store.toDocument();
-      setGlyphs(glyphMapFromList(doc.glyphs));
+      updateGlyphs(glyphMapFromList(doc.glyphs));
       setBridgeWarnings(result.warnings);
       const parts = [`Generated ${result.savedNames.length} Vietnamese component glyph(s)`];
       if (result.preservedDirect.length > 0) parts.push(`preserved ${result.preservedDirect.length} direct glyph(s)`);
@@ -268,7 +415,7 @@ export function App() {
       if (!glyph || !glyph.components || glyph.components.length === 0) return;
       const decomposed = decomposeGlyph(glyph, glyphs);
       await persistGlyphs([decomposed]);
-      setGlyphs((prev) => ({ ...prev, [decomposed.name]: decomposed }));
+      updateGlyphs((prev) => ({ ...prev, [decomposed.name]: decomposed }));
       setEditorGlyphName(name);
       setStatus({ kind: 'info', message: `Decomposed "${name}" to direct Mode A outlines.` });
     });
@@ -303,7 +450,7 @@ export function App() {
     });
 
   const handleGlyphChange = (updated: UfoGlyph) => {
-    setGlyphs((prev) => ({ ...prev, [updated.name]: updated }));
+    updateGlyphs((prev) => ({ ...prev, [updated.name]: updated }));
     setEditorGlyphName(updated.name);
     if (storeRef.current) {
       storeRef.current.saveGlyph(updated).catch((err) => {
@@ -360,7 +507,13 @@ export function App() {
       const info = defaultFontInfo(metrics);
       const store = await UfoStore.create(fs, info, all);
       storeRef.current = store;
-      setGlyphs(merged);
+      updateGlyphs(merged);
+      const state = kerningStore.getState();
+      await store.saveGroups(state.groups);
+      await store.saveKerning(state.kerning);
+      const existingLib = await store.loadLib();
+      await store.saveLib(withSavedProofingStrings(existingLib, state.proofingStrings) ?? {});
+      kerningStore.consumeDirtyGlyphs();
       setLoadedGlyphName(loadedGlyph ? loadedGlyph.name : null);
       setEditorGlyphName(loadedGlyph ? loadedGlyph.name : null);
       setStatus({ kind: 'info', message: `Saved ${all.length} glyph(s) to ${target}` });
@@ -378,7 +531,17 @@ export function App() {
       const doc = await store.toDocument();
       const map: Record<string, UfoGlyph> = {};
       for (const glyph of doc.glyphs) map[glyph.name] = glyph;
-      setGlyphs(map);
+      const loadedKerning = await store.loadKerning();
+      const loadedGroups = await store.loadGroups();
+      const loadedLib = await store.loadLib();
+      kerningStore.resetState({
+        glyphs: map,
+        kerning: loadedKerning,
+        groups: loadedGroups,
+        proofingStrings: parseSavedProofingStrings(loadedLib),
+      });
+      setSelectedPair(null);
+      setSelectedGlyphName(null);
       setUnits([]);
       setLoadedGlyphName(doc.glyphs[0]?.name ?? null);
       setEditorGlyphName(doc.glyphs[0]?.name ?? null);
@@ -496,6 +659,132 @@ export function App() {
       />
 
       <AnchorEditor glyph={editorGlyph} glyphs={glyphs} busy={busy} onSaveGlyph={handleGlyphChange} />
+
+      <section className="space-y-2 rounded-lg border border-neutral-700 bg-neutral-800/60 p-3">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Proofing &amp; kerning</h2>
+          <span className="text-[11px] text-neutral-500">
+            {Object.keys(glyphs).length} glyph(s) · {Object.keys(kerningState.kerning).length} kern row(s)
+          </span>
+        </div>
+        <div className="flex flex-wrap items-end gap-2 text-[11px] text-neutral-400">
+          <label className="space-y-1">
+            Font size
+            <input
+              type="number"
+              min={8}
+              max={240}
+              value={proofingFontSize}
+              onChange={(e) => setProofingFontSize(Math.max(8, Math.min(240, Number(e.target.value) || 8)))}
+              className="w-16 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-sky-600"
+            />
+          </label>
+          <label className="space-y-1">
+            Zoom
+            <select
+              value={proofingZoom}
+              onChange={(e) => setProofingZoom(Number(e.target.value))}
+              className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100"
+            >
+              {[0.5, 0.75, 1, 1.25, 1.5, 2].map((zoom) => (
+                <option key={zoom} value={zoom}>
+                  {Math.round(zoom * 100)}%
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1">
+            Line height
+            <input
+              type="number"
+              min={0.8}
+              max={3}
+              step={0.05}
+              value={proofingLineHeight}
+              onChange={(e) => setProofingLineHeight(Math.max(0.8, Math.min(3, Number(e.target.value) || 1.4)))}
+              className="w-16 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-sky-600"
+            />
+          </label>
+          <label className="space-y-1">
+            Tracking
+            <input
+              type="number"
+              step={1}
+              value={proofingTracking}
+              onChange={(e) => setProofingTracking(Number.isFinite(Number(e.target.value)) ? Number(e.target.value) : 0)}
+              className="w-16 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-sky-600"
+            />
+          </label>
+          <label className="space-y-1">
+            Mode
+            <select
+              value={proofingMode}
+              onChange={(e) => setProofingMode(e.target.value === 'waterfall' ? 'waterfall' : 'paragraph')}
+              className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100"
+            >
+              <option value="paragraph">Paragraph</option>
+              <option value="waterfall">Waterfall</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            onClick={() => setProofingTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+            className="rounded-md bg-neutral-700 px-2.5 py-1.5 text-xs font-medium hover:bg-neutral-600"
+          >
+            {proofingTheme === 'dark' ? 'Dark preview' : 'Light preview'}
+          </button>
+        </div>
+        <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <ProofingCanvas
+            glyphs={glyphs}
+            kerning={kerningState.kerning}
+            groups={kerningState.groups}
+            text={proofingText}
+            unitsPerEm={metrics.unitsPerEm}
+            ascender={metrics.ascender ?? undefined}
+            descender={metrics.descender ?? undefined}
+            fontSize={proofingFontSize * proofingZoom}
+            lineHeight={proofingLineHeight}
+            tracking={proofingTracking}
+            theme={proofingTheme}
+            mode={proofingMode}
+            selectedPair={selectedPair}
+            selectedGlyph={selectedGlyphName}
+            onSelectPair={handleSelectPair}
+            onSelectGlyph={setSelectedGlyphName}
+            onSetPairKern={handleSetPairKern}
+            onSetMetric={handleSetMetric}
+            onBeginEdit={handleBeginEdit}
+            onEndEdit={handleEndEdit}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+          />
+          <KerningInspector
+            glyphs={glyphs}
+            kerning={kerningState.kerning}
+            groups={kerningState.groups}
+            proofingStrings={kerningState.proofingStrings}
+            text={proofingText}
+            selectedPair={selectedPair}
+            selectedGlyph={selectedGlyphName}
+            canUndo={kerningStore.canUndo()}
+            canRedo={kerningStore.canRedo()}
+            onSelectText={setProofingText}
+            onAddProofingString={handleAddProofingString}
+            onRemoveProofingString={handleRemoveProofingString}
+            onSelectPair={handleSelectPair}
+            onSelectGlyph={setSelectedGlyphName}
+            onSetPairKern={handleSetPairKern}
+            onRemovePairKern={handleRemovePairKern}
+            onSetGroupPairKern={handleSetGroupPairKern}
+            onSetMetric={handleSetMetric}
+            onAssignGlyphToGroup={handleAssignGlyphToGroup}
+            onSetMetricLock={handleSetMetricLock}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+          />
+        </div>
+      </section>
 
       <section className="space-y-2 rounded-lg border border-neutral-700 bg-neutral-800/60 p-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">UFO v3 workspace</h2>

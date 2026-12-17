@@ -20,6 +20,13 @@ import {
   type XmlElement,
 } from './plist';
 import type { FileSystem } from '../bridge/node-fs';
+import {
+  parseGroupsPlistValue,
+  parseKerningPlistValue,
+  serializeGroupsPlist,
+  serializeKerningPlist,
+} from './kerning-store';
+import type { GroupsMap, KerningMap } from './glyph-layout';
 import type { FontComponent, FontContour, FontInfo, FontPoint, GlifPointType, UfoGlyph } from './types';
 
 export class UfoStoreError extends Error {
@@ -629,6 +636,78 @@ export class UfoStore {
         // Missing file is fine; the mapping is already gone.
       }
       return true;
+    });
+  }
+
+  private async readOptionalPlist(relPath: string): Promise<PlistValue | null> {
+    if (!(await this.fs.exists(relPath))) return null;
+    const text = await this.fs.readText(relPath);
+    return parsePlist(text, relPath);
+  }
+
+  /** Reads kerning.plist (UFO v3 nested dict); returns {} when the file is absent. */
+  async loadKerning(): Promise<KerningMap> {
+    const raw = await this.readOptionalPlist('kerning.plist');
+    if (raw === null) return {};
+    try {
+      return parseKerningPlistValue(raw, 'kerning.plist');
+    } catch (err) {
+      throw new UfoStoreError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  /** Atomically writes kerning.plist, enforcing UFO v3 group prefixes. */
+  async saveKerning(kerning: KerningMap): Promise<void> {
+    let xml: string;
+    try {
+      xml = serializeKerningPlist(kerning);
+    } catch (err) {
+      throw new UfoStoreError(err instanceof Error ? err.message : String(err));
+    }
+    await this.mutex.run(async () => {
+      await this.fs.writeTextAtomic('kerning.plist', xml);
+    });
+  }
+
+  /** Reads groups.plist; returns {} when the file is absent. */
+  async loadGroups(): Promise<GroupsMap> {
+    const raw = await this.readOptionalPlist('groups.plist');
+    if (raw === null) return {};
+    try {
+      return parseGroupsPlistValue(raw, 'groups.plist');
+    } catch (err) {
+      throw new UfoStoreError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  /** Atomically writes groups.plist, enforcing public.kern1./public.kern2. prefixes. */
+  async saveGroups(groups: GroupsMap): Promise<void> {
+    let xml: string;
+    try {
+      xml = serializeGroupsPlist(groups);
+    } catch (err) {
+      throw new UfoStoreError(err instanceof Error ? err.message : String(err));
+    }
+    await this.mutex.run(async () => {
+      await this.fs.writeTextAtomic('groups.plist', xml);
+    });
+  }
+
+  /** Reads font-level lib.plist; returns {} when the file is absent. */
+  async loadLib(): Promise<Record<string, unknown>> {
+    const raw = await this.readOptionalPlist('lib.plist');
+    if (raw === null) return {};
+    if (!isRecord(raw)) throw new UfoStoreError('lib.plist: root must be a dict');
+    return { ...raw };
+  }
+
+  /** Atomically writes font-level lib.plist. */
+  async saveLib(lib: Record<string, unknown>): Promise<void> {
+    const value = toPlistValue(lib);
+    if (!isRecord(value)) throw new UfoStoreError('lib.plist: root must be a dict');
+    const xml = serializePlist(value);
+    await this.mutex.run(async () => {
+      await this.fs.writeTextAtomic('lib.plist', xml);
     });
   }
 
