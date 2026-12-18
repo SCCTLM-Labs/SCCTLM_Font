@@ -1,126 +1,198 @@
 # SCCTLM_Font
 
-Adobe Illustrator CEP panel + local font compiler for Vietnamese glyph design, proofing/kerning, static OTF export, and variable font families. Phase 1 covers the cross-platform (Windows + macOS) CEP base, Illustrator ExtendScript bridge, UFO v3 store, and a minimal panel UI. Phase 2 adds the Unicode grid, 134 precomposed Vietnamese NFC presets, dual-mode diacritics (direct vectors or anchors + components), per-glyph delta persistence, batch assignment, and sync-back drawing to Illustrator.
+Công cụ thiết kế **font chữ tiếng Việt, font family và variable font** trực tiếp ngay trên **Adobe Illustrator** (Windows & macOS). Panel CEP lấy nét vector cubic Bézier từ Illustrator, lưu project dạng UFO v3 (`.scctlm`), hỗ trợ 134 ký tự tiếng Việt với hai chế độ dấu, soi & kerning 60fps, quản lý nhiều master và xuất font OpenType hoàn chỉnh bằng compiler sidecar `fontTools`/`ufo2ft` viết bằng Python. Giao diện đồng bộ với hệ sinh thái `SCCTLM`.
 
-## Requirements
+## Tính năng nổi bật
 
-- Adobe Illustrator 2022 (v26) or later (CEP 11/12, Windows or macOS)
-- Node.js 20+ (built with Node 22) and `npm ci` from the committed `package-lock.json`
-- Python 3.11+ and [uv](https://docs.astral.sh/uv/) for the local compiler sidecar (`compiler/pyproject.toml` + committed `uv.lock`); end users only need the packaged `bin/compiler/scctlm-font-compiler.exe` (Windows) / `bin/compiler/scctlm-font-compiler` (macOS)
+- **Vẽ & lấy nét vector trực tiếp từ Illustrator:** nhập `PathItem`, `CompoundPathItem`, `GroupItem` với đầy đủ tay nắm cubic Bézier; đồng bộ 2 chiều qua nút **Gửi sang AI** lên artboard `SCCTLM_Editing`; hệ guides chuẩn `SCCTLM_Guides` (`baseline`, `origin`, `advance`, `ascender`, `descender`, `xheight`, `capheight`).
+- **Bảng mã Unicode & 134 ký tự tiếng Việt:** đủ 134 ký tự NFC dựng sẵn (67 hoa + 67 thường) cùng bộ dấu, số & dấu câu, Latin cơ bản và ô Unicode tùy chỉnh. Hỗ trợ song song 2 chế độ: **gán trực tiếp** từ vector Illustrator hoặc **ghép tự động Component + Anchor**, cho phép chỉnh tay độ lệch từng cặp chữ–dấu (lưu trong `<lib> com.scctlm.componentDeltas`) mà không mất khi tạo lại.
+- **Soi & Kerning 60fps:** bộ câu mẫu tiếng Việt có sẵn (giãn chữ, dấu, cặp kerning quan trọng, đoạn văn) và tự lưu câu mẫu vào `lib.plist`; kéo chỉnh kerning từng cặp chữ/dấu trên canvas; kerning groups chuẩn `public.kern1.`/`public.kern2.`; chỉnh LSB/RSB/độ rộng chữ gốc tự lan truyền sang chữ ghép; Undo/Redo.
+- **Font Family & Variable Font:** quản lý đa master (`Light` ↔ `Bold`), kiểm tra tương thích điểm & contour toàn diện, **Auto-Fixer** có Undo (chuẩn hóa winding, sắp xếp contour, xoay điểm bắt đầu, nâng line → cubic, tách component), thanh trượt xem trước Variable 60fps, tự nội suy sinh `Regular (400)` khi chỉ có 2 master.
+- **Xuất font chuẩn OpenType (sidecar `fontTools`/`ufo2ft`):** Static `.otf` (CFF), bộ Static Family `.otf` (mọi instance có tên), Variable `.ttf` (`gvar`) và tùy chọn Variable `.otf` (`CFF2`); tự tính `OS/2.usWinAscent`/`usWinDescent` từ bounding box thực để tránh cắt dấu hoa tiếng Việt; chế độ **Bản test nhanh (Dev)** tránh lỗi khóa file trên Windows và cache `AdobeFnt*.lst` của Illustrator.
+- **Dùng thử ngay:** tích hợp sẵn bộ font viết tay tiếng Việt **SCCTLM TayViet Demo** (234 glyph, 3 master `Light 300` / `Regular 400` / `Bold 700`) và nút **Tạo Artboard Demo** dựng bảng specimen vector trực tiếp trên Illustrator.
 
-## Architecture
+## Yêu cầu & Cài đặt
 
-```text
-Illustrator selection / SCCTLM_Guides layer
-  ↓ host/bridge.jsx (ES3 ExtendScript, document-coordinate pinned)
-Temp JSON handoff: %TEMP%/scctlm-font-ipc/<128-bit hex>.{req,res}.json
-  ↓ src/bridge/cep-client.ts (single-flight queue, document id/name guard)
-src/core/coord-transform.ts (AI pt → Font UPM, baseline alignment, winding normalization)
-  ↓ src/core/ufo-store.ts (async mutex, atomic temp→rename writes, strict XML/plist)
-.scctlm workspace folder (full UFO v3: metainfo, fontinfo, layercontents, glyphs/contents.plist, *.glif)
-```
+### Yêu cầu
 
-- **Build:** Vite (`base: './'`) emits a non-module IIFE bundle (`dist/assets/app.js`), a classic `<script defer>` tag, and a single stylesheet, so the panel loads over CEP's `file://` origin without CORS/module errors. `index.html` enforces CSP `script-src 'self'; object-src 'none'`.
-- **Bridge security:** `evalScript` receives only the validated 32-hex request token (a full path inside the IPC dir is still accepted for compatibility); payloads and responses are JSON files under `Folder.temp/scctlm-font-ipc`. The bridge validates the filename/parent folder, resolves through `Folder.temp` so Windows 8.3 short paths match long paths, checks the active document id/name against the bound document, and returns `DOCUMENT_CHANGED` instead of touching another document.
-- **Geometry:** `PathItem`, `CompoundPathItem`, and recursive `GroupItem` children are extracted as single glyph units. Guides (`guides === true`), clipping paths, hidden and locked items are skipped; unexpanded `TextFrame`, `RasterItem`/`PlacedItem`, and live strokes raise warnings. All reads pin `CoordinateSystem.DOCUMENTCOORDINATESYSTEM` and restore it in `finally`.
-- **UFO v3:** Glyph filenames use the official `userNameToFileName` mangling (`A` → `A_.glif`, `a` → `a.glif`, reserved Windows device names escaped). XML parsing rejects DTDs/entity declarations and unknown entity references (`processEntities: false`). `contents.plist` and `layercontents.plist` paths are validated as single safe filenames inside the workspace root.
-- **Coordinate transform:** `SCCTLM_Guides` named guides (`baseline`, `origin`, `advance`, `ascender`, `descender`, `xheight`, `capheight`) map Illustrator points to font units (1000 UPM default, 1000 pt em). Degenerate zero-length guides, non-axis-aligned metric guides, and collapsed em boxes are ignored with warnings. Closed cubic contours preserve handles and smooth flags; CFF winding is normalized (outer counter-clockwise, holes clockwise).
-- **Unicode & Vietnamese presets:** `src/data/unicode-presets.ts` defines Basic Latin, digits/punctuation, zero-width combining marks (`U+0300`–`U+0323` + horn `U+031B`, optional stacked compound marks, and structural `strokecomb`), and all 134 precomposed NFC Vietnamese glyphs (67 uppercase + 67 lowercase) with canonical decomposition recipes.
-- **Diacritics engine:** `src/core/diacritic-composer.ts` supports Mode A direct contours and Mode B `<component>` composition. Anchors: base `top`/`bottom`/`horn`/`ogonek`/`stroke`, mark `_top`/`_bottom`/`_horn`/`_ogonek`/`_stroke`, and dual `_top` + `top` on `circumflexcomb`/`brevecomb` for mark-on-mark stacking (with optional explicit compounds such as `circumflexcomb_acutecomb`). Per-glyph nudges persist inside each `.glif` `<lib>` under `com.scctlm.componentDeltas`, so regeneration after moving a base anchor keeps manual offsets. Composed glyphs can be decomposed or replaced with AI vectors without touching other glyphs.
-- **Batch assignment:** `src/core/batch-assign.ts` sorts top-level Illustrator selection units (`GroupItem`/`CompoundPathItem`/`PathItem`) left-to-right, row-by-row and maps them to a typed Unicode sequence; `host/bridge.jsx` returns all units through the temp JSON response file (`payload.maxUnits` caps extraction).
-- **Sync back to Illustrator:** `host/bridge-draw.jsx` reads a temp request file, verifies the bound document id/name, draws cubic Bézier outlines onto the dedicated `SCCTLM_Editing` artboard with `SCCTLM_Guides`, and restores `app.coordinateSystem` in `finally`. No payload text is interpolated into `evalScript()`.
-- **OTF compiler sidecar (Phase 4):** `compiler/cli.py` validates a UFO v3 project (`preflight.py`: defusedxml + strict path containment, open contours, anchors, duplicate unicodes, `groups.plist` prefixes, component cycles, fallback `.notdef`) then compiles via `ufoLib2` + `ufo2ft` to a static CFF `.otf` (`optimizeCFF=1`; non-subroutinized by default). `vietnamese_features.py` computes `OS/2.usWinAscent`/`usWinDescent` from real glyph bounds plus padding while aligning `sTypoAscender`/`sTypoDescender` and `hhea` with `USE_TYPO_METRICS`, injects GSUB `ccmp` stacked-mark pairs, and relies on ufo2ft for GPOS `kern`/`mark`/`mkmk`. Output and `--result-json` are written atomically. `src/bridge/compiler-runner.ts` resolves `bin/compiler/` relative to the extension root, invokes `execFile` (no shell) with a single-flight lock and 30s timeout (`taskkill /PID <pid> /T /F` on Windows), parses `--result-json`, and maps `EBUSY`/`EACCES` font locks to recovery actions. `src/bridge/os-actions.ts` wraps `explorer.exe`/`fontview.exe` (Windows) and `/usr/bin/open` (macOS) while rejecting UNC paths, traversal and non-`.otf`/`.ttf` extensions.
+- **Adobe Illustrator CC 2022+** (`26.0+`, CEP 10–12) trên Windows hoặc macOS.
+- **Node.js 20+** (khuyến nghị Node 22) và `npm ci` theo `package-lock.json`.
+- **Python 3.11+** và [`uv`](https://docs.astral.sh/uv/) để build compiler sidecar từ `compiler/pyproject.toml` + `uv.lock`.
+- Khi dùng panel (không phải build), chỉ cần sidecar đã đóng gói tại `bin/compiler/scctlm-font-compiler.exe` (Windows) hoặc `bin/compiler/scctlm-font-compiler` (macOS).
 
-## Dev install (symlink to `dist/`, dev only)
+### Build & cài bản dev
 
-Enable CEP `PlayerDebugMode` (CSXS 9–14) and link the built extension into the per-user CEP extensions folder. Production releases install a signed ZXP into the system CEP folder instead; `PlayerDebugMode` is a dev-only setting.
+Cài đặt dev bật `PlayerDebugMode` (CSXS 9–14) và liên kết `dist/` vào thư mục CEP extension của người dùng. Bản phát hành chính thức sẽ cài ZXP có chữ ký; không bật `PlayerDebugMode` trên máy người dùng cuối.
 
-```bash
+**Windows (PowerShell 7+):**
+
+```powershell
+# 1. Build compiler sidecar (Python 3.11+ & uv)
+pwsh -File compiler/build-exe.ps1
+
+# 2. Build panel (tsc + Vite, đồng thời copy bin/ vào dist/)
 npm ci
 npm run build
 
-# Windows (PowerShell)
-npm run install:win        # %APPDATA%\Adobe\CEP\extensions\com.scctlm.font -> dist\
-npm run uninstall:win
-
-# macOS
-npm run install:mac        # ~/Library/Application Support/Adobe/CEP/extensions/com.scctlm.font -> dist/
-npm run uninstall:mac
+# 3. Cài / gỡ bản dev
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-dev-win.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/uninstall-dev-win.ps1
 ```
 
-Restart Illustrator, then open **Window > Extensions > SCCTLM Font**. Because the extension is linked to `dist/`, re-running `npm run build` updates the installed panel in place; reload/reopen the panel (and restart Illustrator after manifest or JSX changes).
+**macOS:**
 
-## Phase 1 panel usage
+```bash
+# 1. Build compiler sidecar (Python 3.11+ & uv)
+bash compiler/build-mac.sh
 
-1. Open an Illustrator document and click **Create Guides** — creates the locked `SCCTLM_Guides` layer with named metric guides tied to the active artboard.
-2. Select a path, compound path, or group and click **Import Selected Glyph (Test)** — the outline is converted and previewed as a numeric SVG path (baseline, origin, and advance lines shown).
-3. **Save .scctlm** / **Load .scctlm** writes or reads a complete UFO v3 workspace folder at the shown path (default `~/Documents/SCCTLM_Font/Default.scctlm`).
+# 2. Build panel
+npm ci
+npm run build
 
-## Phase 2 panel usage
+# 3. Cài / gỡ bản dev
+bash scripts/install-dev-mac.sh
+bash scripts/uninstall-dev-mac.sh
+```
 
-1. **Unicode grid:** switch between `Basic Latin`, `Tiếng Việt (134)`, `Bộ Dấu`, `Số & Dấu câu`, and `Custom Unicode`; search by character, glyph name or `U+XXXX`; completion counters and `empty`/`direct`/`component`/`overridden` badges update live.
-2. **Mode A — direct assignment:** draw/select artwork in Illustrator, select a Unicode cell and click **Assign from AI** (combining marks are saved zero-width with default mark anchors). For multi-glyph selections, enter a typed sequence (for example `ABCDEF` or Vietnamese text) and click **Batch Assign**; selection units are ordered row-by-row, left-to-right.
-3. **Mode B — anchors + components:** draw base glyphs (`a e i o u y d` + uppercase) and combining marks, then use **Anchors & diacritics** to add/drag anchors (`top`, `bottom`, `horn`, `ogonek`, `_top`, `_bottom`, `_horn`, plus `top` on stacking marks) or double-click the canvas to place one. Click **Generate Vietnamese (134)** to write all available composed glyphs in one atomic store batch. Nudge a composed glyph's diacritic offsets in the same panel to store per-glyph deltas in `<lib> com.scctlm.componentDeltas`.
-4. **Decompose / replace:** **Decompose** converts one composed glyph to direct Mode A contours; **Assign from AI** on a composed cell replaces it with the selected AI vectors. Other auto-generated glyphs stay untouched.
-5. **Send to AI:** select a cell with a glyph and click **Send to AI** to draw its resolved cubic outlines on the `SCCTLM_Editing` artboard with `SCCTLM_Guides` metric guides.
+Sau khi cài, khởi động lại Illustrator và mở **Window > Extensions > SCCTLM Font**. Vì extension liên kết tới `dist/`, mỗi lần chạy lại `npm run build` panel đã cài sẽ được cập nhật tại chỗ; đóng/mở lại panel (và khởi động lại Illustrator nếu sửa manifest hoặc file `.jsx`).
 
-## Phase 4 panel usage
+## Hướng dẫn sử dụng nhanh
 
-1. **Build the sidecar** once per machine (requires `uv` and Python 3.11+):
-   - Windows: `pwsh -File compiler/build-exe.ps1` → `bin/compiler/scctlm-font-compiler.exe` (`--onedir`, no UPX; runs `uv sync --frozen`, `pip-audit`, PyInstaller).
-   - macOS: `bash compiler/build-mac.sh` → `bin/compiler/scctlm-font-compiler`.
-   - `npm run build` copies `bin/` into `dist/bin/`, so the dev-installed CEP extension resolves `bin/compiler/` automatically.
-2. Save the workspace with **Save .scctlm**, then click **Export Static .otf…**. Edit family/style/version/designer/copyright/UPM/ascender/descender and check the live `usWinAscent`/`usWinDescent` preview (computed from all glyph bounds including component-based stacked uppercase accents).
-3. **Pre-flight** lists blocking errors and warnings (open contours, anchors, duplicate unicodes, bad group prefixes, component cycles, missing `.notdef`). The compiler auto-generates a fallback `.notdef` in memory only; the source UFO is never mutated.
-4. **Dev Test Build** toggles an auto-incrementing family suffix (e.g. `MyFont Dev 001`) and optionally targets a **Document Fonts** folder. Use it to bypass Windows font locks (`EBUSY`/`EACCES`) and Illustrator's `AdobeFnt*.lst` cache while iterating kerning. If an export hits a lock, the modal offers **Export as Dev Test Build** and **Use New File Name**.
-5. After a successful export use **Open Output Folder** (`explorer.exe /select, <path>` or `/usr/bin/open -R`) and **Preview in Font Viewer** (`fontview.exe` or `/usr/bin/open -a "Font Book"`).
+Panel có 4 tab: **Ký tự**, **Soi & Kerning**, **Masters**, **Dự án**. Thanh trên cùng hiển thị trạng thái kết nối Illustrator, tài liệu hiện tại, chọn nhanh **Master** và nút **Xuất font…**.
 
-## Phase 5 panel usage
+### Thử nhanh trong 30 giây
 
-1. **Masters & variable axes:** define DesignSpace v5 axes (default `wght` 100–900 default 400; optional `wdth`, `slnt`, or a custom 4-letter axis), edit named masters/instances, switch the active master, or **Clone active master** (glyphs, groups and kerning are copied as a starting point).
-2. **Point compatibility:** every glyph is compared across masters for contour count, point count, segment types, contour order, CFF winding (CCW outer / CW inner), start-point alignment, anchors/components, mixed component-vs-outline masters, and `groups.plist` kerning group parity.
-3. **Auto-Fixer (Undo-backed):** captures a pre-flight snapshot before changing any `.glif`, normalizes winding, reorders contours by containment hierarchy (outer before counter, then bounding-box proximity — safe for `O`, `0`, `Ộ`, `Ớ`), and rotates start points only across segment-type-compatible indices. One-click helpers offer **Promote line → cubic** (1/3–2/3 handles), **Decompose in all masters**, **Harmonize groups**, **Undo fix**/**Redo**, and **Highlight in AI** (temp-file JSON handoff to `host/bridge-draw.jsx`; never `evalScript` string interpolation).
-4. **Realtime variable preview:** with 2+ masters, the proofing canvas shows axis sliders, named instance presets, and a **Play / bounce** animation interpolating outlines, anchors, `<lib> com.scctlm.componentDeltas`, sidebearings/advance widths and kerning in JS.
-5. **Save/Load project:** writes `font.designspace` and `masters/<Style>.ufo` folders inside the project workspace, with strict path containment and DTD-disabled XML parsing.
-6. **Family & variable export:** the Export modal now has tabs for **Static `.otf` (Single Master)**, **Static `.otf` Family (all instances)**, and **Variable Font** (`.ttf` `gvar` default + optional `.otf` `CFF2`, 180s timeout). `compile-family` instantiates every named instance via `ufoProcessor` + `fontMath` and compiles true Static CFF v1 `.otf` files via `ufo2ft.compileOTF()`. `compile-variable` auto-synthesizes a missing default master (e.g. `Regular 400` from Light 300 + Bold 700), computes Vietnamese-safe `OS/2.usWinAscent`/`usWinDescent` across all masters, and emits `fvar`, `STAT`, `gvar`/`CFF2`, and `HVAR`.
+1. Mở tab **Dự án** → bấm **Nạp Font Demo** để nạp `SCCTLM TayViet Demo` (Regular + Light/Bold masters) vào panel.
+2. Chuyển sang tab **Soi & Kerning** → kéo thanh trượt trong **Xem trước Variable** để xem nội suy 60fps, hoặc nhập **Tiêu đề Artboard Demo** rồi bấm **Tạo Artboard Demo** để dựng artboard `SCCTLM_Demo_Specimen` trực tiếp trong tài liệu Illustrator đang mở.
+3. Có thể bấm **Gửi sang AI** trên một ô ký tự để vẽ outline lên artboard `SCCTLM_Editing` kèm guides.
 
-## Demo font & Artboard Demo
+### Bước 1 — Tạo Guides & nhập nét từ Illustrator
 
-- **Generate demo fixture:** `compiler/.venv/Scripts/python.exe scripts/build-demo-font.py` writes `fixtures/SCCTLM_TayViet_Demo.scctlm` (234+ glyphs: Vietnamese handwritten calligraphic Latin/digits/punctuation, 8 zero-width Vietnamese combining marks, all 134 precomposed Vietnamese NFC glyphs, 41 kerning pairs, Light 300 + Bold 700 + root Regular 400 masters) and compiles `fixtures/demo-export/SCCTLM_TayViet_Demo-Regular.otf`, `SCCTLM_TayViet_Demo-{Light,Regular,Bold}.otf` and `SCCTLM_TayViet_Demo-VF.ttf` through the packaged compiler sidecar. `npm run build` copies the fixture into `dist/fixtures/`.
-- **Nạp Font Demo** (Dự án tab) loads the bundled demo project (Regular root + Light/Bold masters) into the panel in one click.
-- **Tạo Artboard Demo** (Soi & Kerning tab) lays out the current font's actual outlines and kerning on a `SCCTLM_Demo_Specimen` artboard (`1920 × 1080 pt`, dedicated layer) inside the active Illustrator document through the temp-file JSON draw bridge (`drawDemoArtboard`); the `.otf` does not need to be installed.
+Mở tài liệu Illustrator và chuyển sang tab **Ký tự**:
 
-## Scripts
+1. **Tạo Guides:** tạo layer `SCCTLM_Guides` bị khóa với các đường guides metric gắn theo artboard hiện tại (`baseline`, `origin`, `advance`, `ascender`, `descender`, `xheight`, `capheight`).
+2. **Lấy nét đang chọn:** chọn path, compound path hoặc group trong Illustrator rồi bấm để trích xuất toàn bộ đơn vị glyph. Nếu vùng chọn có nhiều đơn vị, dùng ô **Đơn vị glyph đang chọn** để xem từng đơn vị; outline hiển thị trong **Xem trước outline**.
+3. Nhập **Tên glyph** và **Unicode hex** (ví dụ `0041`) nếu muốn đặt tên/mã thủ công.
+4. Trong **Bảng mã Unicode**, chọn ô ký tự đích rồi bấm **Gán từ AI** để gán trực tiếp (Mode A). Với nhiều đơn vị cùng lúc, nhập chuỗi vào ô **Chuỗi, ví dụ ABCDEF hoặc Tiếng Việt** và bấm **Gán hàng loạt** — các đơn vị được sắp theo thứ tự từ trái sang phải, từng hàng từ trên xuống.
+5. Chọn một ô đã có glyph và bấm **Gửi sang AI** để vẽ lại outline cubic lên artboard `SCCTLM_Editing` với guides metric. Bấm tiếp **Lấy nét đang chọn** để nhập lại nét đã chỉnh.
 
-| Script | Purpose |
+### Bước 2 — Tạo 134 chữ tiếng Việt & tinh chỉnh Anchor / dấu
+
+1. Vẽ đủ chữ gốc (`a e i o u y d` và chữ hoa tương ứng) cùng các dấu kết hợp (zero-width, ví dụ `◌̀`, `◌́`, `◌̂`, `◌̆`, `◌̛`, `◌̣`…).
+2. Chọn glyph cơ sở, mở khung **Anchor & dấu phụ** bên dưới bảng mã:
+   - Thêm anchor bằng danh sách (`top`, `bottom`, `horn`, `ogonek`, `stroke` cho chữ gốc; `_top`, `_bottom`, `_horn`, `_ogonek`, `_stroke`, `top` cho dấu) rồi bấm **Thêm anchor**.
+   - **Nhấp đúp canvas** để đặt anchor tại vị trí con trỏ, **kéo** để di chuyển; bấm **Xóa anchor** để bỏ.
+3. Bấm **Tạo 134 chữ Tiếng Việt** để sinh toàn bộ glyph ghép khả dụng trong một lần ghi atomic. Các ô đã có nét trực tiếp được giữ nguyên; ô ghép hiển thị trạng thái **Thành phần**, ô bị thay vector AI hiển thị **Ghi đè**.
+4. Tinh chỉnh dấu từng chữ: chọn glyph ghép, cuộn tới **Dịch dấu theo glyph**, nhập `dx`/`dy` hoặc dùng nút mũi tên để dịch từng thành phần; độ lệch được lưu cố định trong glyph nên không mất khi tạo lại.
+5. Muốn thay một chữ ghép bằng nét vẽ tay: vẽ/select nét trong Illustrator, chọn ô đó và bấm **Gán từ AI** (thay thành phần bằng vector AI, không ảnh hưởng glyph khác). Bấm **Tách** để chuyển glyph ghép thành outline trực tiếp Mode A.
+
+### Bước 3 — Soi câu mẫu, chỉnh LSB/RSB & Kerning
+
+Chuyển sang tab **Soi & Kerning**. Điều chỉnh **Cỡ chữ**, **Zoom** (50%–200%), **Giãn dòng**, **Tracking**, **Chế độ** (`Đoạn văn` / `Waterfall`) và **Nền soi chữ** (`Tối` / `Sáng`).
+
+- **Chuỗi soi chữ:** chọn câu mẫu có sẵn (`Giãn chữ — HHOOHH`, `Giãn chữ — nnnonn`, `Dấu Tiếng Việt`, `Cặp kerning quan trọng`, `Đoạn văn Tiếng Việt`) hoặc nhập văn bản tùy chỉnh; bấm **Lưu tùy chỉnh** để lưu vào `lib.plist` (danh sách bên dưới cho phép mở lại hoặc xóa bằng `✕`).
+- **Kerning:** bấm vào **khe giữa hai glyph** trên canvas để chọn cặp, hoặc chọn từ danh sách **Điều hướng cặp**. Kéo ngang tại khe để chỉnh giá trị cặp, hoặc nhập trực tiếp **Giá trị cặp (ngoại lệ riêng)**. Khi cặp đang kế thừa từ nhóm, chỉnh sửa sẽ tạo ngoại lệ riêng; bấm **Xóa ngoại lệ** để dùng lại kerning nhóm. Chỉnh **Giá trị nhóm** cho cặp `public.kern1.` × `public.kern2.` nếu muốn thay đổi đồng loạt.
+- **Kerning groups & metric glyph:** chọn glyph trong **Metric glyph** để chỉnh **LSB**, **RSB**, **Độ rộng** (nhập số hoặc kéo trực tiếp tay nắm trên canvas). Gán **Nhóm kern 1 (trái)** / **Nhóm kern 2 (phải)** hoặc tạo nhóm mới bằng hậu tố + nút `+`. Tích **Khóa glyph ghép khỏi tự lan metric từ glyph gốc** nếu không muốn chữ ghép nhận lại LSB/RSB từ chữ gốc.
+- **Undo/Redo:** nút **Hoàn tác** / **Làm lại** trong khung **Kerning & metric** (hoặc phím tắt).
+
+| Phím tắt / thao tác | Chức năng |
 |---|---|
-| `npm run dev` | Vite dev server (browser preview only; CEP APIs unavailable) |
-| `npm run build` | `tsc --noEmit` + Vite production build to `dist/` (copies `CSXS/`, `host/`, `icons/` and `bin/` if the sidecar is built) |
-| `npm test` | Vitest unit suite (filename mangling, coordinate transform, UFO store, CEP client, JSX JSON polyfill, 134 Vietnamese presets, diacritic composition/deltas, batch assignment, bridge draw, compiler runner lock/timeout/lock-recovery, safe OS actions) |
-| `compiler/build-exe.ps1` / `compiler/build-mac.sh` | `uv sync --frozen` + `pip-audit` + PyInstaller `--onedir --noupx` producing `bin/compiler/scctlm-font-compiler[.exe]` |
-| `scripts/build-demo-font.py` | Regenerates `fixtures/SCCTLM_TayViet_Demo.scctlm` and compiles the static OTF, family OTF and variable TTF demo binaries |
-| `pytest` in `compiler/` | Python compiler tests: Vietnamese `.otf` compile (134 codepoints, GPOS kern/mark/mkmk, GSUB ccmp, `usWinAscent`), component-cycle/path-traversal/XXE rejection, dev suffix isolation, 2-master default-master synthesis, Static CFF v1 family instances, Variable `.ttf`/`CFF2` tables |
-| `npm run install:win` / `uninstall:win` | Windows dev junction + `PlayerDebugMode` |
-| `npm run install:mac` / `uninstall:mac` | macOS dev symlink + `PlayerDebugMode` |
+| `Ctrl/Cmd + Z` | Hoàn tác kerning/metric |
+| `Ctrl/Cmd + Shift + Z` hoặc `Ctrl/Cmd + Y` | Làm lại |
+| `Alt + ←` / `Alt + →` | Giảm / tăng kerning cặp đang chọn 10 đơn vị font |
+| `Alt + Shift + ←` / `Alt + Shift + →` | Giảm / tăng kerning cặp đang chọn 1 đơn vị font |
+| Kéo khe giữa hai glyph | Chọn cặp và chỉnh kerning liên tục |
+| Kéo tay nắm bên cạnh glyph | Chỉnh LSB / RSB / độ rộng |
 
-## Layout
+Các phím tắt kerning hoạt động khi canvas soi chữ đang được focus (bấm vào canvas trước).
 
-| Path | Purpose |
+### Bước 4 — Làm Font Family & Variable Font
+
+Chuyển sang tab **Masters**:
+
+1. **Trục:** mặc định có trục `wght` (100–900, mặc định 400). Chỉnh `Tên`, `Min`, `Mặc định`, `Max`; thêm trục mới (`wdth`, `slnt` hoặc tag 4 ký tự tùy chỉnh) rồi bấm **Thêm trục**.
+2. **Masters:** chọn master đang làm việc ở thanh **Master** trên cùng hoặc trong danh sách chip. Nhập tên và vị trí trục trong ô **Nhân bản master thành** rồi bấm **Nhân bản Master** để tạo master mới (sao chép glyph, group và kerning làm điểm bắt đầu). Chỉnh vị trí master hiện tại bằng các ô trục (`wght`).
+3. **Instance tĩnh có tên:** bấm **Thêm instance**, đặt **Style** và vị trí trục cho từng instance dùng khi xuất Static Family.
+4. **Tương thích điểm:** bảng tự so sánh mọi glyph giữa các master (số contour/point, loại segment, thứ tự contour, CFF winding, điểm bắt đầu, anchor/component, nhóm kerning). Glyph lỗi hiện badge nguyên nhân kèm nút xử lý nhanh:
+   - **Tự sửa lỗi điểm (Auto-Fix)** hoặc **Tự sửa** cho từng glyph — có **Hoàn tác** / **Làm lại**.
+   - **Tách component tất cả master** — chuyển component sang outline đồng nhất ở mọi master.
+   - **Nâng line → cubic** — chuyển đoạn thẳng sang cubic với tay nắm 1/3–2/3.
+   - **Đồng bộ nhóm** — chuẩn hóa `groups.plist` giữa các master.
+   - **Đánh dấu trên AI** — hiển thị vị trí lệch trên artboard Illustrator để sửa tay.
+5. **Lưu dự án (.designspace)** / **Mở dự án** ghi hoặc đọc `font.designspace` cùng các thư mục `masters/<Style>.ufo`.
+6. **Xem trước Variable:** ở tab **Soi & Kerning**, khi có từ 2 master trở lên sẽ xuất hiện thanh **Xem trước Variable** với thanh trượt trục, preset instance có tên và nút phát/bounce; outline, anchor, độ lệch dấu, metric và kerning được nội suy realtime trong JS.
+
+### Bước 5 — Xuất font
+
+Bấm **Xuất font…** (thanh trên cùng) hoặc **Xuất OTF tĩnh…** (tab **Dự án**). Hộp thoại **Trình biên dịch font** có 3 tab:
+
+| Tab | Định dạng | Ghi chú |
+|---|---|---|
+| **OTF tĩnh** | Static `.otf` (CFF) | Một master; xuất từ thư mục UFO v3 (`.scctlm`) |
+| **Family tĩnh** | Bộ `.otf` (CFF v1) | Nội suy mọi instance có tên từ DesignSpace (`ufoProcessor` + `fontMath`) |
+| **Variable Font** | `.ttf` (`gvar`, mặc định) + tùy chọn `.otf` (`CFF2`) | Xuất `fvar`, `STAT`, `gvar`/`CFF2`, `HVAR`; thiếu master mặc định (ví dụ `Regular 400`) sẽ được tự nội suy |
+
+Các bước trong hộp thoại:
+
+1. Kiểm tra **Metadata font** (`Tên family`, `Tên style`, `Phiên bản`, `Nhà thiết kế`, `Bản quyền`, `UPM`, `Ascender`, `Descender`) và **Xem trước metric dọc** (`yMax`, `yMin`, `usWinAscent`, `usWinDescent` — tự tính từ glyph thực, kể cả dấu xếp chồng từ component).
+2. Khi đang chỉnh lặp trên Illustrator, bật **Bản test nhanh (Dev) — tên family tự tăng** (ví dụ `MyFont Dev 001`) và/hoặc tích **Xuất vào thư mục Document Fonts**. Chế độ này tránh khóa file `EBUSY`/`EACCES` trên Windows và cache `AdobeFnt*.lst` của Illustrator; bấm **Hậu tố tiếp** để tăng nhanh phiên bản.
+3. Chọn đường dẫn dự án và đầu ra: tab **OTF tĩnh** dùng **Thư mục dự án UFO v3 (.scctlm)** + **Đường dẫn .otf đầu ra**; tab **Family tĩnh** dùng **Tệp DesignSpace v5 (.designspace)** + **Thư mục xuất các instance .otf của family**; tab **Variable Font** dùng **Đường dẫn Variable .ttf (gvar, mặc định)** và tùy chọn **Xuất thêm Variable .otf (CFF2)**. Với Family/Variable, masters và designspace hiện tại được lưu trước khi biên dịch.
+4. Xem mục **Kiểm tra trước khi xuất** (với OTF tĩnh, bấm **Kiểm tra lại** nếu cần): lỗi chặn gồm contour hở, anchor lỗi, Unicode trùng, tiền tố nhóm sai, vòng lặp component, thiếu `.notdef` (compiler tự sinh `.notdef` tạm trong bộ nhớ, không sửa UFO gốc).
+5. Bấm **Xuất .otf** / **Xuất family (.otf)** / **Xuất Variable Font**. Sau khi thành công, dùng **Mở thư mục** hoặc **Xem trước font**. Nếu tệp đầu ra đang bị khóa, hộp thoại gợi ý **Xuất thành Bản test nhanh (Dev)** hoặc **Dùng tên tệp mới**.
+
+## Kiến trúc & Phát triển
+
+### Sơ đồ 3 lớp
+
+```text
+┌──────────────────────────────┐
+│  CEP Panel (React + Vite)    │  src/App.tsx, src/ui/*, src/core/*
+│  Tab Ký tự / Soi & Kerning   │  UFO v3 store, diacritic composer, kerning,
+│  Masters / Dự án             │  compatibility fixer, variable interpolator
+└──────────────┬───────────────┘
+               │ temp JSON handoff (%TEMP%/scctlm-font-ipc/<hex>.{req,res}.json)
+               │ chỉ truyền token 32-hex qua evalScript(), kiểm tra document id/name
+┌──────────────▼───────────────┐
+│  ExtendScript Bridge (ES3)   │  host/bridge.jsx       — đọc selection, tạo guides
+│  host/bridge.jsx             │  host/bridge-draw.jsx  — vẽ glyph / artboard demo
+│  host/bridge-draw.jsx        │  host/json2.jsx        — JSON ES3 không dùng eval
+└──────────────┬───────────────┘
+               │ stdin/stdout + file JSON kết quả
+┌──────────────▼───────────────┐
+│  Compiler Sidecar (Python)   │  compiler/cli.py — preflight, static/family/variable
+│  fontTools + ufo2ft          │  bin/compiler/scctlm-font-compiler[.exe]
+└──────────────────────────────┘
+```
+
+- **Panel:** Vite xuất bundle IIFE không dùng ES module (`base: './'`) để chạy trên `file://` của CEP; `index.html` áp CSP `script-src 'self'; object-src 'none'`.
+- **Bridge:** `evalScript` chỉ nhận token hợp lệ; dữ liệu trao đổi qua file JSON trong `Folder.temp/scctlm-font-ipc`, có kiểm tra đường dẫn và khóa tài liệu (`DOCUMENT_CHANGED` nếu người dùng đổi tài liệu).
+- **Sidecar:** `preflight.py` kiểm tra UFO trước khi biên dịch; `vietnamese_features.py` tính metric dọc an toàn tiếng Việt và bơm GSUB `ccmp`/GPOS `kern`, `mark`, `mkmk`; `var_compile.py` dựng font biến thiên.
+
+### Cấu trúc thư mục chính
+
+| Đường dẫn | Vai trò |
 |---|---|
-| `CSXS/manifest.xml` | CEP 11/12 manifest (`ILST`, `com.scctlm.font.panel`, `--enable-nodejs --mixed-context`) |
-| `index.html` | Panel entry with strict CSP |
-| `host/bridge.jsx` | ES3 ExtendScript bridge (`SCCTLMFontBridge`) |
-| `host/bridge-draw.jsx` | ES3 sync-back bridge (`SCCTLMFontDrawBridge`) drawing to `SCCTLM_Editing` |
-| `host/json2.jsx` | ES3 JSON stringify + recursive-descent parser (no eval) |
-| `src/core/` | UFO v3 filename mangling, coordinate transform, strict plist/XML, UFO store, diacritic composer, batch assign, DesignSpace v5 store, compatibility checker/Auto-Fixer, variable interpolator |
-| `src/data/` | Unicode categories, 134 Vietnamese NFC presets, combining mark specs |
-| `src/bridge/` | CEP single-flight client, scoped Node filesystem adapter, compiler sidecar runner, safe OS actions |
-| `src/ui/` | Outline preview, numeric SVG path data, Unicode grid, anchor/diacritic editor, Masters Manager, Variable Preview Bar, Export Modal |
-| `compiler/` | Python 3.11+ sidecar (`cli.py`, `preflight.py`, `vietnamese_features.py`, `var_compile.py`), pinned `pyproject.toml`/`uv.lock`, packaging scripts and pytest suite |
-| `scripts/` | Dev install/uninstall scripts for Windows (`.ps1`) / macOS (`.sh`) and `build-demo-font.py` |
-| `tests/` | Vitest suites |
+| `CSXS/manifest.xml` | Manifest CEP 11/12 (`ILST`, `com.scctlm.font.panel`, Node.js + mixed context) |
+| `index.html` | Điểm vào của panel với CSP nghiêm ngặt |
+| `host/bridge.jsx`, `host/bridge-draw.jsx`, `host/json2.jsx` | Cầu nối ExtendScript ES3 đọc/vẽ trong Illustrator |
+| `src/App.tsx`, `src/ui/` | Giao diện panel: bảng Unicode, Anchor editor, Soi & Kerning, Masters, Export modal |
+| `src/core/` | UFO v3 store, biến đổi tọa độ, diacritic composer, batch assign, kerning store, compatibility checker/Auto-Fixer, DesignSpace store, variable interpolator |
+| `src/data/` | Danh mục Unicode, 134 preset tiếng Việt NFC, đặc tả dấu kết hợp, câu mẫu soi chữ |
+| `src/bridge/` | CEP client single-flight, Node fs adapter, compiler runner, thao tác OS an toàn |
+| `compiler/` | Sidecar Python (`cli.py`, `preflight.py`, `vietnamese_features.py`, `var_compile.py`), `pyproject.toml`, `uv.lock`, script đóng gói PyInstaller và pytest |
+| `scripts/` | `install-dev-win.ps1`, `uninstall-dev-win.ps1`, `install-dev-mac.sh`, `uninstall-dev-mac.sh`, `build-demo-font.py` |
+| `fixtures/` | Project demo `SCCTLM_TayViet_Demo.scctlm` và font mẫu đã biên dịch trong `fixtures/demo-export/` |
+| `tests/` | Bộ test Vitest |
 
-## Notes
+### Lệnh kiểm thử & tiện ích
 
-- `SCCTLM_Ilus` uses a build-free vanilla JS CEP layout; `SCCTLM_Font` keeps the same CEP manifest conventions, `window.cep_node.require` isolation, `PlayerDebugMode` CSXS 9–14 install/installer behavior, and ExtendScript style, but builds the panel with Vite + React + TypeScript as required by the plan.
-- No Illustrator runtime or Python ufoLib2 is required for `npm test`; the ufoLib2 compatibility test skips cleanly when the module is unavailable on the machine. Python compiler tests run in `compiler/` via `uv run --frozen pytest` (or the project venv's `pytest`).
+```bash
+npm test                                  # Vitest: UFO store, transform, 134 preset, diacritic, kerning, compiler runner…
+npx tsc --noEmit                          # Kiểm tra kiểu TypeScript
+cd compiler && uv run --frozen pytest     # Test compiler Python (compile tiếng Việt, bảo mật, variable/family)
+python scripts/build-demo-font.py         # Tạo lại fixtures/SCCTLM_TayViet_Demo.scctlm và font demo
+npm run build                             # tsc --noEmit + Vite build, copy host/, CSXS/, icons/, bin/ và fixtures/SCCTLM_TayViet_Demo.scctlm
+```
+
+- `npm run dev` chỉ dùng để xem trước giao diện trong trình duyệt (không có CEP API/Node runtime).
+- `Nạp Font Demo` và các thao tác lưu/xuất cần mở panel trong Adobe Illustrator (CEP Node runtime). `npm test` không cần Illustrator hay `ufoLib2` trên máy.
