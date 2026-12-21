@@ -9,6 +9,8 @@ import {
 } from '../core/designspace-store';
 import type { CompatibilityReport } from '../core/compatibility-checker';
 import type { UfoGlyph } from '../core/types';
+import type { TransformRequest, Zones } from '../core/transform';
+import { TransformPanel } from './TransformPanel';
 
 export interface MasterManagerMaster {
   name: string;
@@ -30,7 +32,10 @@ export interface MastersManagerProps {
   onAxesChange(axes: DesignAxis[]): void;
   onInstancesChange(instances: DesignInstance[]): void;
   onSwitchMaster(name: string): void;
-  onCloneMaster(name: string, styleName: string, location: Record<string, number>): void;
+  onCloneMaster(name: string, styleName: string, location: Record<string, number>, transform: TransformRequest | null): void;
+  /** Glyphs and alignment heights of the selected master, for the transform preview. */
+  activeGlyphs: Record<string, UfoGlyph>;
+  zones: Zones;
   /** Renames the selected master. */
   onRenameMaster(name: string): void;
   /** Shows the glyph in the drawing tab, in the given master. */
@@ -110,6 +115,8 @@ export function MastersManager({
   onInstancesChange,
   onSwitchMaster,
   onCloneMaster,
+  activeGlyphs,
+  zones,
   onRemoveMaster,
   onRenameMaster,
   onGoToGlyph,
@@ -137,6 +144,7 @@ export function MastersManager({
   const [cloneName, setCloneName] = useState('');
   const [cloneLocation, setCloneLocation] = useState<Record<string, number>>({});
   const [showAllGlyphs, setShowAllGlyphs] = useState(false);
+  const [transform, setTransform] = useState<TransformRequest | null>(null);
   // null = the field shows the current name.
   const [renameText, setRenameText] = useState<string | null>(null);
 
@@ -222,7 +230,7 @@ export function MastersManager({
     if (!active) return;
     const styleInput = cloneName.trim() || `${active.styleName || active.name} Copy`;
     const name = uniqueMasterName(styleInput, masters);
-    onCloneMaster(name, styleInput, effectiveCloneLocation);
+    onCloneMaster(name, styleInput, effectiveCloneLocation, transform);
     setCloneName('');
     setCloneLocation({});
   };
@@ -536,9 +544,10 @@ export function MastersManager({
             disabled={busy || !active}
             className="btn btn-blue btn-sm"
           >
-            Nhân bản Master
+            {transform?.slant ? 'Tạo font nghiêng' : 'Nhân bản Master'}
           </button>
         </div>
+        {active && <TransformPanel glyphs={activeGlyphs} zones={zones} onChange={setTransform} />}
       </div>
 
       {/* Instances */}

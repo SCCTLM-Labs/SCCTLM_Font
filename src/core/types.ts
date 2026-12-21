@@ -78,6 +78,8 @@ export interface FontInfo {
   descender?: number;
   xHeight?: number;
   capHeight?: number;
+  /** Counter-clockwise degrees from vertical, so negative for a right-leaning italic. */
+  italicAngle?: number;
   versionMajor?: number;
   versionMinor?: number;
   copyright?: string;

@@ -65,44 +65,63 @@ export function UpdateCard() {
   );
 }
 
-/** Looks for a newer release when the panel opens and offers it. Installing still needs a click. */
-export function UpdateBanner() {
+/** One click: checks GitHub and installs the newer release. Turns red when one is waiting. */
+export function UpdateButton(props: {
+  /** Asked before installing, because the panel reloads. */
+  confirm(version: string): Promise<boolean>;
+  report(kind: 'info' | 'error', message: string): void;
+}) {
   const [release, setRelease] = useState<Release | null>(null);
-  const [state, setState] = useState<'offer' | 'working' | 'failed'>('offer');
+  const [working, setWorking] = useState(false);
 
   useEffect(() => {
-    // Updating needs the extension folder, so this only runs inside Illustrator.
     if (!__UPDATE_REPO__ || !getCepNode()) return;
     let cancelled = false;
     latestRelease(__UPDATE_REPO__)
       .then((latest) => {
         if (!cancelled && isNewer(latest.version, __APP_VERSION__)) setRelease(latest);
       })
-      // Offline or no release yet: stay quiet, the Dự án tab explains when asked.
+      // Offline or no release yet: stay quiet until the button is pressed.
       .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, []);
 
-  if (!release) return null;
-
-  const install = async () => {
-    setState('working');
+  const update = async () => {
+    setWorking(true);
     try {
-      await installRelease(release, extensionBaseDir());
+      props.report('info', 'Đang kiểm tra bản mới…');
+      const latest = await latestRelease(__UPDATE_REPO__);
+      if (!isNewer(latest.version, __APP_VERSION__)) {
+        setRelease(null);
+        props.report('info', `Bạn đang dùng bản mới nhất (${__APP_VERSION__}).`);
+        return;
+      }
+      setRelease(latest);
+      if (!(await props.confirm(latest.version))) {
+        props.report('info', `Chưa cập nhật. Đang dùng bản ${__APP_VERSION__}.`);
+        return;
+      }
+      props.report('info', `Đang tải và cài bản ${latest.version}, đừng đóng bảng…`);
+      await installRelease(latest, extensionBaseDir());
       window.location.reload();
-    } catch {
-      setState('failed');
+    } catch (error) {
+      props.report('error', `Cập nhật chưa được: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setWorking(false);
     }
   };
 
   return (
-    <div className="status-banner" role="status">
-      {state === 'failed' ? 'Cập nhật chưa được. Xem tab Dự án. ' : `Có bản mới ${release.version}. `}
-      <button type="button" className="btn btn-primary" disabled={state === 'working'} onClick={install}>
-        {state === 'working' ? 'Đang cập nhật…' : `Cập nhật lên ${release.version}`}
-      </button>
-    </div>
+    <button
+      type="button"
+      className={release ? 'btn btn-primary' : 'btn'}
+      disabled={working}
+      onClick={update}
+      title={`Đang dùng bản ${__APP_VERSION__}`}
+    >
+      {working ? 'Đang cập nhật…' : release ? `Cập nhật ${release.version}` : 'Cập nhật'}
+    </button>
   );
 }

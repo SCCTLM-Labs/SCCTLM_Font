@@ -284,6 +284,7 @@ def compile_ufo_to_otf(
         _apply_dev_family_suffix(font, getattr(args, "dev_family_suffix", None))
 
     ccmp = vietnamese_features.inject_ccmp_feature(font)
+    vietnamese_features.inject_alternate_features(font)
     warnings = list(report.warnings)
     if ccmp.skipped_existing_feature:
         warnings.append("features.fea already defines ccmp; skipped automatic ccmp generation.")

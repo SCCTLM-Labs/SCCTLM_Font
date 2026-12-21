@@ -1,9 +1,9 @@
 import { isDeleteKey } from '../bridge/platform';
+import { alternateOf, withAlternates } from '../core/alternates';
 import { getPresetByGlyphName } from '../data/unicode-presets';
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject, type ReactNode } from 'react';
 import {
   CUSTOM_UNICODE_PRESETS,
-  UNICODE_CATEGORIES,
   formatCodePoint,
   formatCodepoints,
   getUnicodePresetsForCategory,
@@ -42,10 +42,16 @@ export interface UnicodeGridProps {
   onReadGlyphFiles?(): void;
   onSendToAI(glyphName: string): void;
   /** A glyph to show and select, e.g. when coming from the compatibility list. */
+  /** The character set showing, owned by the caller together with the sidebar. */
+  category: UnicodeCategoryId;
+  onCategory(id: UnicodeCategoryId): void;
+  sidebar: ReactNode;
   focusGlyph?: string | null;
   onFocusDone?(): void;
   /** Removes the glyph from every master (right-click menu). */
   onDeleteGlyph?(glyphName: string): void;
+  /** Adds another drawing of this character (right-click menu). */
+  onAddAlternate?(glyphName: string): void;
   /** Copies this glyph's mark to every letter using it (right-click menu). */
   onSyncMark?(glyphName: string): void;
   onCheckMissing?(): void;
@@ -234,16 +240,19 @@ export function UnicodeGrid({
   guideMetrics,
   onGuideMetricsChange,
   onSendToAI,
+  category: activeCategory,
+  onCategory: setActiveCategory,
+  sidebar,
   focusGlyph,
   onFocusDone,
   onDeleteGlyph,
+  onAddAlternate,
   onSyncMark,
   onCheckMissing,
   onAutoSpace,
   onDecompose,
   onSelectGlyph,
 }: UnicodeGridProps) {
-  const [activeCategory, setActiveCategory] = useState<UnicodeCategoryId>('vietnamese');
   const [query, setQuery] = useState('');
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [batchSequence, setBatchSequence] = useState('ABCDEF');
@@ -283,10 +292,19 @@ export function UnicodeGrid({
     return out;
   }, [glyphs]);
 
+  const glyphNames = Object.keys(glyphs).join(' ');
   const entries = useMemo(() => {
-    if (activeCategory === 'custom') return [...CUSTOM_UNICODE_PRESETS, ...customEntries];
-    return getUnicodePresetsForCategory(activeCategory);
-  }, [activeCategory, customEntries]);
+    const plain =
+      activeCategory === 'custom'
+        ? [...CUSTOM_UNICODE_PRESETS, ...customEntries]
+        : getUnicodePresetsForCategory(activeCategory);
+    return withAlternates<UnicodePresetEntry>(plain, glyphNames.split(' '), (base, glyphName) => ({
+      ...base,
+      glyphName,
+      codepoints: [],
+      recipe: undefined,
+    }));
+  }, [activeCategory, customEntries, glyphNames]);
 
   const codepointFilter = useMemo(() => parseSearchCodepoint(query), [query]);
   const filtered = useMemo(
@@ -337,7 +355,7 @@ export function UnicodeGrid({
 
   useEffect(() => {
     if (!focusGlyph) return;
-    const category = getPresetByGlyphName(focusGlyph)?.category ?? 'custom';
+    const category = getPresetByGlyphName(alternateOf(focusGlyph)?.base ?? focusGlyph)?.category ?? 'custom';
     if (activeCategory !== category || query) {
       setActiveCategory(category);
       setQuery('');
@@ -348,8 +366,9 @@ export function UnicodeGrid({
     onSelectGlyph?.(focusGlyph);
     const index = filtered.findIndex((entry) => entry.glyphName === focusGlyph);
     if (index >= 0 && scrollRef.current) scrollRef.current.scrollTop = Math.floor(index / columns) * ROW_HEIGHT;
+    scrollRef.current?.scrollIntoView({ block: 'nearest' });
     onFocusDone?.();
-  }, [focusGlyph, activeCategory, query, filtered, columns, ROW_HEIGHT, onSelectGlyph, onFocusDone]);
+  }, [focusGlyph, activeCategory, setActiveCategory, query, filtered, columns, ROW_HEIGHT, onSelectGlyph, onFocusDone]);
 
   const selectEntry = (entry: UnicodePresetEntry) => {
     setSelectedName(entry.glyphName);
@@ -411,20 +430,7 @@ export function UnicodeGrid({
       }}
     >
       <div className="sc-card ug-side">
-        <h2 className="sc-card-title">Bộ chữ</h2>
-        <div className="ug-categories" role="group" aria-label="Danh mục Unicode">
-          {UNICODE_CATEGORIES.map((category) => (
-            <button
-              key={category.id}
-              type="button"
-              onClick={() => setActiveCategory(category.id)}
-              aria-pressed={activeCategory === category.id}
-              className={`ug-category ${activeCategory === category.id ? 'on' : ''}`}
-            >
-              {category.label}
-            </button>
-          ))}
-        </div>
+        {sidebar}
 
         <span className="badge badge-muted tabular">
           {completedCount} / {entries.length} hoàn tất
@@ -527,7 +533,7 @@ export function UnicodeGrid({
                         // Keep the menu inside the panel.
                         setMenu({
                           x: Math.max(4, Math.min(e.clientX, window.innerWidth - 172)),
-                          y: Math.max(4, Math.min(e.clientY, window.innerHeight - 196)),
+                          y: Math.max(4, Math.min(e.clientY, window.innerHeight - 232)),
                           entry,
                         });
                       }}
@@ -554,7 +560,11 @@ export function UnicodeGrid({
                       <div className="ug-cell-meta">
                         <div className="ug-cell-name">{entry.glyphName}</div>
                         <div className="ug-cell-cp">
-                          {entry.codepoints.length > 0 ? formatCodepoints(entry.codepoints) : 'nội bộ'}
+                          {entry.codepoints.length > 0
+                            ? formatCodepoints(entry.codepoints)
+                            : alternateOf(entry.glyphName)
+                              ? 'thay thế'
+                              : 'nội bộ'}
                         </div>
                         <div className={STATUS_TEXT[status]}>{STATUS_LABEL[status]}</div>
                       </div>
@@ -593,7 +603,7 @@ export function UnicodeGrid({
                     {displayChar(selectedEntry)} · {selectedEntry.glyphName}
                   </div>
                   <div className="ug-detail-meta">
-                    {selectedEntry.codepoints.length > 0 ? formatCodepoints(selectedEntry.codepoints) : 'dấu nội bộ'} ·{' '}
+                    {selectedEntry.codepoints.length > 0 ? formatCodepoints(selectedEntry.codepoints) : alternateOf(selectedEntry.glyphName) ? 'ký tự thay thế' : 'dấu nội bộ'} ·{' '}
                     <span className={STATUS_TEXT[selectedStatus].replace('ug-cell-status ', '')}>{STATUS_LABEL[selectedStatus]}</span>
                   </div>
                 </div>
@@ -783,6 +793,18 @@ export function UnicodeGrid({
               onClick={() => onSyncMark(menu.entry.glyphName)}
             >
               Đồng bộ dấu này
+            </button>
+          )}
+          {onAddAlternate && (
+            <button
+              type="button"
+              role="menuitem"
+              className="btn btn-sm"
+              disabled={busy || !glyphs[menu.entry.glyphName]}
+              title={glyphs[menu.entry.glyphName] ? 'Tạo thêm một kiểu khác cho ký tự này' : 'Vẽ ký tự gốc trước'}
+              onClick={() => onAddAlternate(menu.entry.glyphName)}
+            >
+              Thêm ký tự thay thế
             </button>
           )}
           {onDeleteGlyph && (

@@ -6,19 +6,11 @@ import { syncableMark } from '../core/mark-sync';
 import type { UfoGlyph } from '../core/types';
 import { VIETNAMESE_PRESETS, type UnicodePresetEntry } from '../data/unicode-presets';
 import { buildPreview, previewFrame, type PreviewFrame } from './UnicodeGrid';
-
-const MARKS = [
-  { id: 'acutecomb', label: 'Sắc' },
-  { id: 'gravecomb', label: 'Huyền' },
-  { id: 'hookabovecomb', label: 'Hỏi' },
-  { id: 'tildecomb', label: 'Ngã' },
-  { id: 'dotbelowcomb', label: 'Nặng' },
-  { id: 'circumflexcomb', label: 'Mũ (â ê ô)' },
-  { id: 'brevecomb', label: 'Trăng (ă)' },
-  { id: 'horncomb', label: 'Móc (ơ ư)' },
-] as const;
+import type { MarkId } from './SetSidebar';
 
 interface Props {
+  mark: MarkId;
+  sidebar: ReactNode;
   glyphs: Record<string, UfoGlyph>;
   busy: boolean;
   onSelectGlyph(glyphName: string): void;
@@ -50,8 +42,7 @@ function Letter(props: {
 }
 
 export function VietnameseTab(props: Props) {
-  const { glyphs, busy, onSelectGlyph, onOpenArtboard, onSyncMark, onGenerate, onLinkBases, onDeleteGlyph, children } = props;
-  const [mark, setMark] = useState<string>(MARKS[0].id);
+  const { mark, sidebar, glyphs, busy, onSelectGlyph, onOpenArtboard, onSyncMark, onGenerate, onLinkBases, onDeleteGlyph, children } = props;
   const [picked, setPicked] = useState<string | null>(null);
   const frame = useMemo(() => previewFrame(glyphs), [glyphs]);
 
@@ -98,23 +89,7 @@ export function VietnameseTab(props: Props) {
       }}
     >
       <div className="sc-card ug-side">
-        <h2 className="sc-card-title">Bộ Dấu</h2>
-        <div className="ug-categories" role="group" aria-label="Chọn dấu">
-          {MARKS.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              aria-pressed={mark === entry.id}
-              className={`ug-category ${mark === entry.id ? 'on' : ''}`}
-              onClick={() => {
-                setMark(entry.id);
-                setPicked(null);
-              }}
-            >
-              {entry.label}
-            </button>
-          ))}
-        </div>
+        {sidebar}
       </div>
 
       <div className="sc-card ug-main">

@@ -1,10 +1,10 @@
-# SCCTLM Font 0.2.0: nội dung cập nhật và hướng dẫn sử dụng
+# SCCTLM Font 0.3.0: nội dung cập nhật và hướng dẫn sử dụng
 
 ## Phần 1. Có gì mới
 
 ### Giao diện
 - Giao diện mới màu đen, đỏ, trắng, chữ Inter.
-- Năm tab: **Vẽ chữ, Dấu Việt, Kern, Master, Dự án**.
+- Bốn tab: **Vẽ chữ, Kern, Master, Dự án**.
 - Hàng trên có **Mới, Mở, Lưu, Xuất font**. Hàng dưới có nút chọn master, đường dẫn dự án, **Đọc file** và **Mở thư mục**.
 - Lưới chữ ba cột, chỉnh được **Cỡ ô** và **Cỡ xem** (hoặc Ctrl + lăn chuột).
 - Mọi ô xem trước dùng chung một tỉ lệ và một đường chân chữ, nên chữ hiện đúng kích thước lúc nhập.
@@ -16,7 +16,7 @@
 - Nút **Đọc file:** lưu file `.ai` đang sửa, đọc chữ vào font và lưu dự án.
 
 ### Tiếng Việt và dấu
-- Tab **Dấu Việt** riêng.
+- Mục **Dấu Việt** trong cột Bộ chữ, chia theo từng dấu.
 - Sửa chữ gốc (ví dụ `a`) thì độ rộng của các chữ có dấu đi theo.
 - Đồng bộ một dấu (ví dụ dấu mũ của `â`) sang các chữ khác dùng dấu đó.
 
@@ -34,7 +34,7 @@
 - Chọn thư mục khi lưu lần đầu; lần sau **Lưu** ghi thẳng vào đó. Mở extension lại thì dự án gần nhất tự mở.
 - Xóa chữ bằng chuột phải hoặc phím Delete, có hỏi lại và sao lưu trước.
 - Khi bảng extension đang được chọn, phím tắt thuộc về bảng; bấm lại vào vùng vẽ thì trở về Illustrator.
-- Khi mở bảng, phần mềm tự kiểm tra và hiện nút **Cập nhật** nếu có bản mới; cũng kiểm tra được trong tab **Dự án**.
+- Nút **Cập nhật** luôn nằm trên thanh đầu bảng; bấm một lần là cài bản mới nếu có.
 
 ### Tình trạng kiểm thử
 Bản này đã qua kiểm tra kiểu, 207 bài test tự động và build.
@@ -90,7 +90,7 @@ Chế độ này cho Illustrator chạy mọi extension chưa ký trên máy, ch
 2. Bấm **Lưu** và chọn một thư mục trống.
 
 ### Bước 2. Vẽ chữ
-1. Vào tab **Vẽ chữ**, chọn bộ ở cột trái: Latin cơ bản, Tiếng Việt, Bộ Dấu, Số & Dấu câu, Ký hiệu, Unicode tùy chỉnh.
+1. Vào tab **Vẽ chữ**, chọn bộ ở cột trái: Latin cơ bản, Dấu Việt, Số & Dấu câu, Ký hiệu, Unicode tùy chỉnh.
 2. Chọn master (ví dụ Light).
 3. Bấm **Tạo / mở file** để tạo artboard cho cả bộ, hoặc bấm đúp vào một chữ.
 4. Vẽ trên artboard. Tên artboard là tên chữ, đừng đổi.
@@ -99,12 +99,27 @@ Chế độ này cho Illustrator chạy mọi extension chưa ký trên máy, ch
 
 Tự đồng bộ chỉ chạy khi bảng SCCTLM Font đang mở và file thuộc master đang chọn. Nếu không thấy cập nhật, bấm **Đọc file**.
 
+### Ký tự thay thế
+
+Chuột phải vào một chữ đã vẽ > **Thêm ký tự thay thế**. Phần mềm chép chữ đó thành một ô mới (ví dụ `a.ss01`) để bạn vẽ kiểu khác. Các chữ cùng đuôi `.ss01` hợp thành Stylistic Set 1, nên bộ chữ hoa thứ hai bật được một lần cho cả bộ. Trong Illustrator: panel **OpenType** hoặc **Glyphs**.
+
+### Biến đổi nét khi tạo master (đậm, mảnh, serif, nghiêng)
+
+Tab **Master** > **Biến đổi khi nhân bản**, chỉnh số, xem trước, rồi bấm **Nhân bản Master**. Bản gốc giữ nguyên, số điểm không đổi.
+
+- **Stem / Stroke:** độ dày nét dọc và nét ngang, đo sẵn từ chữ đang có.
+- **Serif:** bật khi font có serif để chỉnh độ dài, độ dày. Phần tô đỏ là điểm phần mềm coi là serif.
+- **Italic nhanh:** nút đổi thành **Tạo font nghiêng**, nghiêng mọi master thành một font mới chưa lưu. Góc từ -30 (nghiêng trái) đến 45 độ. Bấm **Lưu…** và chọn **thư mục mới**.
+- **Phạm vi:** cả font, bộ chữ đang xem, hoặc chỉ chữ đang chọn.
+
+Đây là bản nháp để sửa tiếp: nên soát lại nét chéo, nét cong và chỗ hẹp trong Illustrator.
+
 ### Bước 3. Đưa nét có sẵn vào font
 Chọn nét trong Illustrator, rồi dùng **Gán từ AI** cho một chữ, hoặc **Gán hàng loạt** trong mục **Ít dùng** cho nhiều chữ theo thứ tự.
 
 ### Bước 4. Chữ tiếng Việt
-1. Vẽ đủ chữ gốc và các dấu trong **Bộ Dấu**.
-2. Vào tab **Dấu Việt**, bấm **Tạo chữ có dấu**.
+1. Vẽ đủ chữ gốc và các dấu trong **Dấu Việt** > **Dấu rời**.
+2. Trong tab **Vẽ chữ**, mở **Dấu Việt**, chọn một dấu, bấm **Tạo 134 chữ Tiếng Việt**.
 3. Muốn sửa một dấu: chọn dấu, bấm **Mở trong Illustrator**, sửa, rồi **Đồng bộ dấu này sang chữ khác**. Sau đó chỉnh lại từng chữ nếu cần.
 4. Dùng **Kiểm tra chữ còn thiếu** ở tab Vẽ chữ.
 
@@ -139,7 +154,7 @@ Trên macOS dùng phím **⌘** thay cho Ctrl, và phím **delete** để xóa c
 ## Phần 4. Cập nhật và phát hành
 
 ### Người dùng
-Mỗi lần mở bảng, nếu có bản mới thì nút **Cập nhật lên …** hiện ở đầu bảng, bấm là tải và cài. Cũng có thể vào tab **Dự án** > **Kiểm tra cập nhật**. Nút này chỉ hoạt động khi kho phát hành là **công khai** và đã được khai báo trong bản cài.
+Bấm nút **Cập nhật** trên thanh đầu bảng: phần mềm kiểm tra, tải và cài bản mới trong một lần bấm (nếu đang có chữ, nó hỏi lại trước khi tải lại bảng). Khi có bản mới, nút chuyển đỏ và ghi số bản. Nút này chỉ hoạt động khi kho phát hành là **công khai** và đã được khai báo trong bản cài.
 
 ### Người phát hành
 1. Điền `"updateRepo": "chủ-kho/tên-kho"` trong `package.json`.

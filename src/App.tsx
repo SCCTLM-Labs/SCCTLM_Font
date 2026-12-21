@@ -24,13 +24,17 @@ import { accentsFromArtboard, followBaseWidths, isLinkedGlyph, linkToBases } fro
 import { syncMark } from './core/mark-sync';
 import { masterNameError } from './core/master-name';
 import { VietnameseTab } from './ui/VietnameseTab';
-import { UpdateBanner, UpdateCard } from './ui/UpdateCard';
+import { alternateOf, nextAlternateName } from './core/alternates';
+import { italicStyleName, measure, planTransform, transformGlyphs, type TransformRequest, type Zones } from './core/transform';
+import { SetSidebar, type MarkId } from './ui/SetSidebar';
+import { WarningList } from './ui/WarningList';
+import { UpdateButton, UpdateCard } from './ui/UpdateCard';
 import { ALL_SET_FILES, glyphFilePath, groupBySetFile, legacyGlyphFilePath, setFileOf } from './core/glyph-files';
 import { autoKernGroups, kernTarget, suggestKerning } from './core/kern-tools';
 import { autoSpace, suggestStemGap } from './core/auto-space';
 import { backupProject } from './bridge/backup';
 import type { ReadGlyphArtboardsResult } from './bridge/cep-client';
-import { getUnicodePresetsForCategory } from './data/unicode-presets';
+import { getUnicodePresetsForCategory , type UnicodeCategoryId } from './data/unicode-presets';
 import {
   DEFAULT_WEIGHT_AXIS,
   defaultLocation,
@@ -182,6 +186,16 @@ function sanitizeProjectName(value: string, fallback: string): string {
   return cleaned || fallback;
 }
 
+function fontZones(info: FontInfo): Zones {
+  return {
+    unitsPerEm: info.unitsPerEm,
+    xHeight: info.xHeight ?? info.unitsPerEm * 0.5,
+    capHeight: info.capHeight ?? info.unitsPerEm * 0.7,
+    ascender: info.ascender ?? info.unitsPerEm * 0.8,
+    descender: info.descender ?? -info.unitsPerEm * 0.2,
+  };
+}
+
 function defaultFontInfo(metrics: GuideMetrics): FontInfo {
   return {
     familyName: 'SCCTLM Font',
@@ -258,6 +272,13 @@ export function App() {
   // "Mới…" form; null while closed.
   const [newFont, setNewFont] = useState<{ family: string; style: string } | null>(null);
   const [activeTab, setActiveTab] = useState<'glyphs' | 'vi' | 'proofing' | 'masters' | 'workspace'>('glyphs');
+  // The drawing tab shows a character set ('glyphs') or one mark's letters ('vi').
+  const [category, setCategory] = useState<UnicodeCategoryId>('vietnamese');
+  const [mark, setMark] = useState<MarkId>('acutecomb');
+  const pickCategory = useCallback((id: UnicodeCategoryId) => {
+    setCategory(id);
+    setActiveTab('glyphs');
+  }, []);
   const [demoHeadline, setDemoHeadline] = useState(DEMO_DEFAULT_HEADLINE);
   const [autoFit, setAutoFit] = useState(true);
 
@@ -303,6 +324,7 @@ export function App() {
     );
   }, [masters, activeMasterName, glyphs, kerningState.groups, kerningState.kerning]);
   masterSnapshotsRef.current = masterSnapshots;
+  const zones = useMemo(() => fontZones(fontInfo), [fontInfo]);
   const captureMasters = useCallback((): AppMaster[] => masterSnapshotsRef.current, []);
 
   useEffect(() => {
@@ -702,18 +724,75 @@ export function App() {
   );
 
   const handleCloneMaster = useCallback(
-    (name: string, styleName: string, location: Record<string, number>) => {
+    async (name: string, styleName: string, location: Record<string, number>, request: TransformRequest | null) => {
       const current = captureMasters();
       const activeMaster =
         current.find((master) => master.name === activeMasterNameRef.current) ?? current[0];
       if (!activeMaster) return;
+      const zones = fontZones(fontInfo);
+      // The same change for every master, each measured on its own letters.
+      const reshape = (master: AppMaster, only?: ReadonlySet<string>) =>
+        transformGlyphs(master.glyphs, zones, planTransform(request!, measure(master.glyphs, zones)), only);
+      const warn = (names: string[]) =>
+        names.length ? ` Nên xem lại ${names.length} chữ bị bí nét: ${names.slice(0, 8).join(', ')}.` : '';
+
+      if (request?.slant) {
+        const ok = await askConfirm(
+          'Tạo font nghiêng từ font này? Font đang mở sẽ được đóng, phần chưa bấm Lưu… sẽ mất.',
+        );
+        if (!ok) return;
+        const suspects = new Set<string>();
+        const slanted = current.map((master) => {
+          const result = reshape(master);
+          result.suspects.forEach((glyph) => suspects.add(glyph));
+          const style = italicStyleName(master.styleName || master.name);
+          return { ...master, name: style, styleName: style, glyphs: result.glyphs, ufoRelPath: undefined };
+        });
+        const shown = slanted[current.indexOf(activeMaster)]!;
+        storeRef.current = null;
+        masterStoresRef.current = new Map();
+        fixerRef.current = null;
+        setFixerCanUndo(false);
+        setFixerCanRedo(false);
+        setProjectPath(null);
+        setWorkspacePath('');
+        setDesignInstances((prev) =>
+          prev.map((instance) => ({
+            ...instance,
+            name: italicStyleName(instance.name),
+            styleName: italicStyleName(instance.styleName),
+            filename: undefined,
+          })),
+        );
+        setMasters(slanted);
+        setActiveMasterName(shown.name);
+        setFontInfo((prev) => ({ ...prev, styleName: shown.styleName, italicAngle: -request.slant }));
+        kerningStore.resetState({
+          glyphs: shown.glyphs,
+          kerning: shown.kerning,
+          groups: shown.groups,
+          proofingStrings: kerningStore.getState().proofingStrings,
+        });
+        setCompatibilityReport(null);
+        setUnits([]);
+        setStatus({
+          kind: 'info',
+          message: `Đã tạo font nghiêng ${request.slant}° (chưa lưu). Bấm Lưu… và chọn một thư mục MỚI để không đè lên font thẳng.${warn([...suspects])}`,
+        });
+        return;
+      }
+
+      let only: Set<string> | undefined;
+      if (request?.scope === 'set') only = new Set(getUnicodePresetsForCategory(category).map((entry) => entry.glyphName));
+      if (request?.scope === 'glyph') only = new Set(editorGlyphName ? [editorGlyphName] : []);
+      const reshaped = request ? reshape(activeMaster, only) : null;
       const normalized: Record<string, number> = {};
       for (const axis of designAxes) normalized[axis.tag] = location[axis.tag] ?? axis.default;
       const clone: AppMaster = {
         name,
         styleName,
         location: normalized,
-        glyphs: cloneRecord(activeMaster.glyphs),
+        glyphs: reshaped ? reshaped.glyphs : cloneRecord(activeMaster.glyphs),
         groups: cloneRecord(activeMaster.groups ?? {}),
         kerning: cloneRecord(activeMaster.kerning),
       };
@@ -732,10 +811,10 @@ export function App() {
       setEditorGlyphName(first);
       setStatus({
         kind: 'info',
-        message: `Đã nhân bản "${activeMaster.styleName || activeMaster.name}" thành master "${styleName}" (glyph được sao chép làm điểm khởi đầu). Bấm Lưu… để ghi master mới ra đĩa.`,
+        message: `Đã nhân bản "${activeMaster.styleName || activeMaster.name}" thành master "${styleName}" (${reshaped ? 'đã biến đổi nét' : 'glyph được sao chép làm điểm khởi đầu'}). Bấm Lưu… để ghi master mới ra đĩa.${warn(reshaped?.suspects ?? [])}`,
       });
     },
-    [captureMasters, designAxes, kerningStore],
+    [captureMasters, designAxes, kerningStore, fontInfo, category, editorGlyphName],
   );
 
   const handleRemoveMaster = useCallback(
@@ -1089,6 +1168,55 @@ export function App() {
       });
     });
 
+  /** Starts a second drawing of a character in every master, copied from the chosen glyph. */
+  const handleAddAlternate = (glyphName: string) =>
+    run(async () => {
+      const snapshots = captureMasters();
+      const name = nextAlternateName(glyphName, snapshots.flatMap((master) => Object.keys(master.glyphs)));
+      if (!name) throw new Error(`"${glyphName}" đã có đủ 20 ký tự thay thế.`);
+      backupNow();
+      const next: AppMaster[] = [];
+      for (const master of snapshots) {
+        const source = master.glyphs[glyphName];
+        if (!source) {
+          next.push(master);
+          continue;
+        }
+        // No Unicode: the alternate is reached through its stylistic set.
+        const copy: UfoGlyph = { ...cloneRecord(source), name, unicodes: [] };
+        // It kerns like the glyph it was copied from.
+        const groups = Object.fromEntries(
+          Object.entries(master.groups ?? {}).map(([group, members]) => [
+            group,
+            members.includes(glyphName) ? [...members, name] : members,
+          ]),
+        );
+        const store =
+          masterStoresRef.current.get(master.name) ??
+          (master.name === activeMasterNameRef.current ? storeRef.current : null);
+        if (store) {
+          await store.saveGlyph(copy);
+          await store.saveGroups(groups);
+        }
+        next.push({ ...master, glyphs: { ...master.glyphs, [name]: copy }, groups });
+      }
+      masterSnapshotsRef.current = next;
+      setMasters(next);
+      const active = next.find((master) => master.name === activeMasterNameRef.current) ?? next[0];
+      kerningStore.resetState({
+        glyphs: active.glyphs,
+        kerning: active.kerning,
+        groups: active.groups,
+        proofingStrings: kerningStore.getState().proofingStrings,
+      });
+      setActiveTab('glyphs');
+      setFocusGlyph(name);
+      setStatus({
+        kind: 'info',
+        message: `Đã thêm "${name}" (chép từ "${glyphName}"). Bấm Mở trong Illustrator để vẽ kiểu khác. Khi xuất font, bật Stylistic Set ${alternateOf(name)!.set} để dùng.`,
+      });
+    });
+
   const handleRecheck = () =>
     run(async () => {
       if (!projectPath) return;
@@ -1167,6 +1295,7 @@ export function App() {
       if (!unit) throw new Error('Hãy chọn nét vẽ trong Illustrator trước (PathItem, CompoundPathItem hoặc GroupItem).');
       const assignFit = createAutoFit(sourceUnits, metrics, autoFit);
       const built = buildDirectGlyphFromPreset(unit, entry, metrics, { resolveMetrics: assignFit.resolve });
+      if (alternateOf(entry.glyphName)) Object.assign(built.glyph, { name: entry.glyphName, unicodes: [] });
       const list = followBaseWidths(glyphs, [built.glyph]);
       await persistGlyphs(list);
       updateGlyphs((prev) => ({ ...prev, ...glyphMapFromList(list) }));
@@ -1395,7 +1524,8 @@ export function App() {
       let unchanged = 0;
       let empty = 0;
       for (const board of res.artboards) {
-        const cp = codepointFromObjectName(board.name);
+        const alternate = alternateOf(board.name);
+        const cp = codepointFromObjectName(alternate?.base ?? board.name);
         if (cp === null) {
           if (board.unit) unknown.push(board.name || '(không tên)');
           continue;
@@ -1410,7 +1540,9 @@ export function App() {
         const boardMetrics = artboardMetrics(board);
         const built = buildDirectGlyphFromUnit(board.unit, String.fromCodePoint(cp), boardMetrics, {
           resolveMetrics: () => boardMetrics,
+          ...(alternate ? { glyphName: board.name } : {}),
         });
+        if (alternate) built.glyph.unicodes = [];
         for (const w of built.warnings) warn.push(`${board.name}: ${w}`);
         const existing = glyphs[built.glyph.name];
         if (existing && isLinkedGlyph(existing)) {
@@ -2132,7 +2264,6 @@ export function App() {
 
   const tabs: Array<{ id: typeof activeTab; label: string; count?: number }> = [
     { id: 'glyphs', label: 'Vẽ chữ' },
-    { id: 'vi', label: 'Dấu Việt' },
     { id: 'proofing', label: 'Kern' },
     { id: 'masters', label: 'Master' },
     { id: 'workspace', label: 'Dự án' },
@@ -2146,13 +2277,6 @@ export function App() {
 
   const renderTabIcon = (id: typeof activeTab) => {
     switch (id) {
-      case 'vi':
-        return (
-          <svg className="tab-ic" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="m7 8 5-4 5 4" />
-            <circle cx="12" cy="16" r="5" />
-          </svg>
-        );
       case 'glyphs':
         return (
           <svg className="tab-ic" viewBox="0 0 24 24" aria-hidden="true">
@@ -2211,8 +2335,8 @@ export function App() {
               key={tab.id}
               type="button"
               role="tab"
-              aria-selected={activeTab === tab.id}
-              className={`tab ${activeTab === tab.id ? 'on' : ''}`}
+              aria-selected={(activeTab === 'vi' ? 'glyphs' : activeTab) === tab.id}
+              className={`tab ${(activeTab === 'vi' ? 'glyphs' : activeTab) === tab.id ? 'on' : ''}`}
               onClick={() => setActiveTab(tab.id)}
             >
               {renderTabIcon(tab.id)}
@@ -2236,6 +2360,14 @@ export function App() {
           >
             Lưu
           </button>
+          <UpdateButton
+            confirm={(next) =>
+              glyphCount > 0
+                ? askConfirm(`Cập nhật lên bản ${next}? Bảng sẽ tải lại, phần chưa bấm Lưu… sẽ mất.`)
+                : Promise.resolve(true)
+            }
+            report={(kind, message) => setStatus({ kind, message })}
+          />
           <button type="button" className="btn btn-primary" onClick={() => setExportOpen(true)} disabled={busy}>
             Xuất font
           </button>
@@ -2329,14 +2461,14 @@ export function App() {
       <div className="status-banner" data-kind={status.kind} role="status">
         {status.message}
       </div>
-      <UpdateBanner />
-      {warnings.length > 0 && (
-        <ul className="warn-list">
-          {warnings.map((w, i) => (
-            <li key={i}>{w}</li>
-          ))}
-        </ul>
-      )}
+      <WarningList
+        warnings={warnings}
+        glyphs={glyphs}
+        onGoToGlyph={(glyphName) => {
+          setActiveTab('glyphs');
+          setFocusGlyph(glyphName);
+        }}
+      />
 
 
       {newFont && (
@@ -2377,10 +2509,21 @@ export function App() {
       )}
 
 
-      {activeTab === 'glyphs' && (
-        <div className="glyphs-workspace" role="tabpanel" aria-label="Không gian Ký tự">
+      {/* Stays mounted behind the mark screen, so search text and custom characters are kept. */}
+      {(activeTab === 'glyphs' || activeTab === 'vi') && (
+        <div
+          className="glyphs-workspace"
+          role="tabpanel"
+          aria-label="Không gian Ký tự"
+          style={activeTab === 'vi' ? { display: 'none' } : undefined}
+        >
           <div className="glyphs-grid">
             <UnicodeGrid
+              category={category}
+              onCategory={pickCategory}
+              sidebar={
+                <SetSidebar category={category} mark={null} onCategory={pickCategory} onMark={(id) => { setMark(id); setActiveTab('vi'); }} />
+              }
               glyphs={glyphs}
               busy={busy}
               onAssignCell={handleAssignCell}
@@ -2401,6 +2544,7 @@ export function App() {
               focusGlyph={focusGlyph}
               onFocusDone={() => setFocusGlyph(null)}
               onDeleteGlyph={handleDeleteGlyph}
+              onAddAlternate={handleAddAlternate}
               onSyncMark={handleSyncMark}
               onCheckMissing={handleCheckMissing}
               onAutoSpace={() => setSpacing(String(suggestStemGap(glyphs)))}
@@ -2511,6 +2655,9 @@ export function App() {
 
       {activeTab === 'vi' && (
         <VietnameseTab
+          key={mark}
+          mark={mark}
+          sidebar={<SetSidebar category={category} mark={mark} onCategory={pickCategory} onMark={setMark} />}
           glyphs={glyphs}
           busy={busy}
           onSelectGlyph={setEditorGlyphName}
@@ -2711,6 +2858,8 @@ export function App() {
       {activeTab === 'masters' && (
         <div className="app-panel" role="tabpanel" aria-label="Không gian Masters và trục biến thiên">
           <MastersManager
+            // A new italic font starts with the transform controls off, so it is not slanted twice.
+            key={fontInfo.italicAngle ?? 0}
             axes={designAxes}
             masters={masterSnapshots.map((master) => ({
               name: master.name,
@@ -2729,6 +2878,8 @@ export function App() {
             onInstancesChange={handleInstancesChange}
             onSwitchMaster={handleSwitchMaster}
             onCloneMaster={handleCloneMaster}
+            activeGlyphs={glyphs}
+            zones={zones}
             onRenameMaster={handleRenameMaster}
             onGoToGlyph={goToGlyph}
             onCloneGlyph={handleCloneGlyph}

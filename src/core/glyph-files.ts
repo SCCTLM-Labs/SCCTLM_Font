@@ -2,6 +2,7 @@
 // <project>/artboards/<master>/<set>-<master>.ai
 
 import { getPresetByGlyphName, type UnicodeCategoryId } from '../data/unicode-presets';
+import { alternateOf } from './alternates';
 
 const SET_FILES: Record<UnicodeCategoryId, string> = {
   'basic-latin': 'Latin',
@@ -15,7 +16,9 @@ const SET_FILES: Record<UnicodeCategoryId, string> = {
 export const ALL_SET_FILES: readonly string[] = Object.values(SET_FILES);
 
 export function setFileOf(glyphName: string): string {
-  return SET_FILES[getPresetByGlyphName(glyphName)?.category ?? 'custom'];
+  // An alternate is drawn beside its character, in the same file.
+  const name = alternateOf(glyphName)?.base ?? glyphName;
+  return SET_FILES[getPresetByGlyphName(name)?.category ?? 'custom'];
 }
 
 function masterFolder(root: string, master: string): { folder: string; name: string } {

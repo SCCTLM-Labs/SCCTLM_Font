@@ -108,6 +108,14 @@ function buildFontInfoPlist(info: FontInfo): PlistValue {
   if (info.descender !== undefined) plist.descender = info.descender;
   if (info.xHeight !== undefined) plist.xHeight = info.xHeight;
   if (info.capHeight !== undefined) plist.capHeight = info.capHeight;
+  if (info.italicAngle) {
+    plist.italicAngle = info.italicAngle;
+    // Without these the exporter would mark "Light Italic" as an upright font.
+    const weight = info.styleName.replace(/\s*italic\s*/i, ' ').trim();
+    const bold = /^bold$/i.test(weight);
+    plist.styleMapStyleName = bold ? 'bold italic' : 'italic';
+    plist.styleMapFamilyName = bold || !weight || /^regular$/i.test(weight) ? info.familyName : `${info.familyName} ${weight}`;
+  }
   if (info.versionMajor !== undefined) plist.versionMajor = info.versionMajor;
   if (info.versionMinor !== undefined) plist.versionMinor = info.versionMinor;
   if (info.copyright !== undefined) plist.copyright = info.copyright;
@@ -141,6 +149,7 @@ function parseFontInfoPlist(raw: PlistValue): FontInfo {
     descender: num('descender'),
     xHeight: num('xHeight'),
     capHeight: num('capHeight'),
+    italicAngle: num('italicAngle'),
     versionMajor: num('versionMajor'),
     versionMinor: num('versionMinor'),
     copyright: str('copyright'),

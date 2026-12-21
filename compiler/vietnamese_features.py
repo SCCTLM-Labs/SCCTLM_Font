@@ -231,6 +231,43 @@ def inject_ccmp_feature(font: Any) -> CcmpResult:
     return result
 
 
+ALTERNATE_RE = re.compile(r"^(.+)\.(ss(?:0[1-9]|1\d|20))$")
+
+
+def inject_alternate_features(font: Any) -> list[str]:
+    """Adds ``ssNN`` (and ``salt``) rules for drawn alternates such as ``a.ss01``."""
+    names = set(font.keys())
+    sets: dict[str, list[tuple[str, str]]] = {}
+    by_base: dict[str, list[str]] = {}
+    for name in sorted(names):
+        match = ALTERNATE_RE.match(name)
+        if not match or match.group(1) not in names:
+            continue
+        base, tag = match.group(1), match.group(2)
+        sets.setdefault(tag, []).append((base, name))
+        by_base.setdefault(base, []).append(name)
+
+    existing = (getattr(font.features, "text", "") or "") if sets else ""
+    blocks: list[str] = []
+    added: list[str] = []
+    for tag in sorted(sets):
+        if re.search(rf"\bfeature\s+{tag}\b", existing):
+            continue
+        rules = "\n".join(f"    sub {base} by {name};" for base, name in sets[tag])
+        blocks.append(f"feature {tag} {{\n{rules}\n}} {tag};")
+        added.append(tag)
+    if by_base and not re.search(r"\bfeature\s+salt\b", existing):
+        rules = "\n".join(
+            f"    sub {base} from [{' '.join(alternates)}];" for base, alternates in sorted(by_base.items())
+        )
+        blocks.append(f"feature salt {{\n{rules}\n}} salt;")
+        added.append("salt")
+    if blocks:
+        parts = ([existing.rstrip()] if existing.strip() else []) + blocks
+        font.features.text = "\n\n".join(parts) + "\n"
+    return added
+
+
 def _replace_name_record(ttf: Any, name_id: int, value: str) -> None:
     name_table = ttf["name"]
     name_table.names = [rec for rec in name_table.names if rec.nameID != name_id]

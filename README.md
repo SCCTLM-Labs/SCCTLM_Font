@@ -1,6 +1,6 @@
 # SCCTLM_Font
 
-> **Bản 0.2.0:** xem [nội dung cập nhật và hướng dẫn sử dụng chi tiết](HUONG-DAN-SU-DUNG.md).
+> **Bản 0.3.0:** xem [nội dung cập nhật và hướng dẫn sử dụng chi tiết](HUONG-DAN-SU-DUNG.md).
 
 Công cụ thiết kế **font chữ tiếng Việt, font family và variable font** trực tiếp ngay trên **Adobe Illustrator** (Windows & macOS). Panel CEP lấy nét vector cubic Bézier từ Illustrator, lưu project dạng UFO v3 (`.scctlm`), hỗ trợ 134 ký tự tiếng Việt với hai chế độ dấu, soi & kerning 60fps, quản lý nhiều master và xuất font OpenType hoàn chỉnh bằng compiler sidecar `fontTools`/`ufo2ft` viết bằng Python. Giao diện đồng bộ với hệ sinh thái `SCCTLM`.
 

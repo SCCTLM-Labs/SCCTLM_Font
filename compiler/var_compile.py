@@ -786,6 +786,7 @@ def _compile_static_instance_font(
     _apply_metadata_overrides_to_font(font, args, style_name=style_name)
     preflight.ensure_notdef(font)
     ccmp = vietnamese_features.inject_ccmp_feature(font)
+    vietnamese_features.inject_alternate_features(font)
     if ccmp.skipped_existing_feature:
         warnings.append("features.fea already defines ccmp; skipped automatic ccmp generation.")
     metrics = vietnamese_features.compute_vietnamese_vertical_metrics(font)
@@ -1065,6 +1066,7 @@ def _prepare_loaded_document(
     _harmonize_groups_in_memory(loaded_fonts, warnings)
     for font in loaded_fonts:
         ccmp = vietnamese_features.inject_ccmp_feature(font)
+        vietnamese_features.inject_alternate_features(font)
         if ccmp.skipped_existing_feature:
             msg = "features.fea already defines ccmp; skipped automatic ccmp generation."
             if msg not in warnings:
