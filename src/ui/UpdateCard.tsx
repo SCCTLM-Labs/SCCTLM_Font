@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { extensionBaseDir } from '../bridge/cep-client';
+import { getCepNode } from '../bridge/node-fs';
 import { installRelease, isNewer, latestRelease, type Release } from '../bridge/updater';
 
 export function UpdateCard() {
@@ -61,5 +62,47 @@ export function UpdateCard() {
         {message && <p className="mm-note">{message}</p>}
       </div>
     </section>
+  );
+}
+
+/** Looks for a newer release when the panel opens and offers it. Installing still needs a click. */
+export function UpdateBanner() {
+  const [release, setRelease] = useState<Release | null>(null);
+  const [state, setState] = useState<'offer' | 'working' | 'failed'>('offer');
+
+  useEffect(() => {
+    // Updating needs the extension folder, so this only runs inside Illustrator.
+    if (!__UPDATE_REPO__ || !getCepNode()) return;
+    let cancelled = false;
+    latestRelease(__UPDATE_REPO__)
+      .then((latest) => {
+        if (!cancelled && isNewer(latest.version, __APP_VERSION__)) setRelease(latest);
+      })
+      // Offline or no release yet: stay quiet, the Dự án tab explains when asked.
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!release) return null;
+
+  const install = async () => {
+    setState('working');
+    try {
+      await installRelease(release, extensionBaseDir());
+      window.location.reload();
+    } catch {
+      setState('failed');
+    }
+  };
+
+  return (
+    <div className="status-banner" role="status">
+      {state === 'failed' ? 'Cập nhật chưa được. Xem tab Dự án. ' : `Có bản mới ${release.version}. `}
+      <button type="button" className="btn btn-primary" disabled={state === 'working'} onClick={install}>
+        {state === 'working' ? 'Đang cập nhật…' : `Cập nhật lên ${release.version}`}
+      </button>
+    </div>
   );
 }

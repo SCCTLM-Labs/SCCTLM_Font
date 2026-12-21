@@ -24,7 +24,7 @@ import { accentsFromArtboard, followBaseWidths, isLinkedGlyph, linkToBases } fro
 import { syncMark } from './core/mark-sync';
 import { masterNameError } from './core/master-name';
 import { VietnameseTab } from './ui/VietnameseTab';
-import { UpdateCard } from './ui/UpdateCard';
+import { UpdateBanner, UpdateCard } from './ui/UpdateCard';
 import { ALL_SET_FILES, glyphFilePath, groupBySetFile, legacyGlyphFilePath, setFileOf } from './core/glyph-files';
 import { autoKernGroups, kernTarget, suggestKerning } from './core/kern-tools';
 import { autoSpace, suggestStemGap } from './core/auto-space';
@@ -2329,6 +2329,7 @@ export function App() {
       <div className="status-banner" data-kind={status.kind} role="status">
         {status.message}
       </div>
+      <UpdateBanner />
       {warnings.length > 0 && (
         <ul className="warn-list">
           {warnings.map((w, i) => (

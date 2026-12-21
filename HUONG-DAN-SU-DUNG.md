@@ -34,14 +34,14 @@
 - Chọn thư mục khi lưu lần đầu; lần sau **Lưu** ghi thẳng vào đó. Mở extension lại thì dự án gần nhất tự mở.
 - Xóa chữ bằng chuột phải hoặc phím Delete, có hỏi lại và sao lưu trước.
 - Khi bảng extension đang được chọn, phím tắt thuộc về bảng; bấm lại vào vùng vẽ thì trở về Illustrator.
-- Cập nhật phần mềm ngay trong tab **Dự án**.
+- Khi mở bảng, phần mềm tự kiểm tra và hiện nút **Cập nhật** nếu có bản mới; cũng kiểm tra được trong tab **Dự án**.
 
 ### Tình trạng kiểm thử
 Bản này đã qua kiểm tra kiểu, 207 bài test tự động và build.
 
 **Đã thử trong Illustrator trên Windows** (trên bản sao dự án): tạo font mới, mở dự án, đổi tên master, Auto-Fix và nút Tự sửa, Chép sang master thiếu, xuất Variable Font, Đọc file, nhấn đúp mở artboard, tự đồng bộ khi lưu, xóa chữ, Ctrl+R, khóa chỉnh kern trên bản nội suy, mở các tab.
 
-**Chưa thử:** nút cập nhật khi có bản phát hành, và toàn bộ trên macOS.
+**Chưa thử:** nút và thanh báo cập nhật khi có bản phát hành, và toàn bộ trên macOS.
 
 ## Phần 2. Cài đặt
 
@@ -139,7 +139,7 @@ Trên macOS dùng phím **⌘** thay cho Ctrl, và phím **delete** để xóa c
 ## Phần 4. Cập nhật và phát hành
 
 ### Người dùng
-Tab **Dự án** > **Kiểm tra cập nhật** > **Cập nhật lên …**. Nút này chỉ hoạt động khi kho phát hành là **công khai** và đã được khai báo trong bản cài.
+Mỗi lần mở bảng, nếu có bản mới thì nút **Cập nhật lên …** hiện ở đầu bảng, bấm là tải và cài. Cũng có thể vào tab **Dự án** > **Kiểm tra cập nhật**. Nút này chỉ hoạt động khi kho phát hành là **công khai** và đã được khai báo trong bản cài.
 
 ### Người phát hành
 1. Điền `"updateRepo": "chủ-kho/tên-kho"` trong `package.json`.
