@@ -33,15 +33,15 @@
           <Menu>SCCTLM Font</Menu>
           <Geometry>
             <Size>
-              <Width>360</Width>
-              <Height>640</Height>
+              <Width>1280</Width>
+              <Height>820</Height>
             </Size>
             <MinSize>
               <Width>300</Width>
               <Height>420</Height>
             </MinSize>
             <MaxSize>
-              <Width>1400</Width>
+              <Width>3840</Width>
               <Height>2400</Height>
             </MaxSize>
           </Geometry>

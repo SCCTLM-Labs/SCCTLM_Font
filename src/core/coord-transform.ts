@@ -406,6 +406,104 @@ export function transformGlyphUnit(unit: AiGlyphUnit, metrics: GuideMetrics): Tr
   return { contours, advanceWidth, warnings };
 }
 
+export interface AutoFit {
+  /** True when the artwork was outside the guide frame and a fit was computed. */
+  applied: boolean;
+  /** Font units per Illustrator point used for the fit (equals metrics.scale when not applied). */
+  scale: number;
+  /** Factor relative to the guide scale (1 = no change). */
+  factor: number;
+  /** Metrics to use for one unit of the selection. */
+  resolve: (unit: AiGlyphUnit) => GuideMetrics;
+}
+
+interface AiBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+function unitBounds(unit: AiGlyphUnit): AiBounds | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const contour of unit.contours ?? []) {
+    for (const p of contour.points ?? []) {
+      if (!isFiniteVec(p.a)) continue;
+      if (p.a[0] < minX) minX = p.a[0];
+      if (p.a[1] < minY) minY = p.a[1];
+      if (p.a[0] > maxX) maxX = p.a[0];
+      if (p.a[1] > maxY) maxY = p.a[1];
+    }
+  }
+  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+}
+
+/**
+ * Makes artwork that is much smaller/larger than, or far away from, the guide frame usable:
+ * the whole selection is scaled with ONE shared factor (so relative sizes stay correct) until
+ * its height equals the cap height (width capped at 1.2 em); every unit sits on the shared
+ * baseline with its left edge at a small left side bearing. Artwork already inside the guide
+ * frame is left untouched (factor 1).
+ */
+export function createAutoFit(
+  units: readonly AiGlyphUnit[],
+  metrics: GuideMetrics,
+  enabled = true,
+): AutoFit {
+  const identity: AutoFit = { applied: false, scale: metrics.scale, factor: 1, resolve: () => metrics };
+  if (!enabled) return identity;
+
+  const boxes = units.map(unitBounds);
+  const valid = boxes.filter((b): b is AiBounds => b !== null);
+  if (valid.length === 0) return identity;
+
+  const union = valid.reduce((a, b) => ({
+    minX: Math.min(a.minX, b.minX),
+    minY: Math.min(a.minY, b.minY),
+    maxX: Math.max(a.maxX, b.maxX),
+    maxY: Math.max(a.maxY, b.maxY),
+  }));
+  const height = union.maxY - union.minY;
+  if (!(height > 0)) return identity;
+
+  const upm = metrics.unitsPerEm;
+  const top = metrics.baselineY + (metrics.ascender ?? upm * 0.8) / metrics.scale;
+  const bottom = metrics.baselineY + (metrics.descender ?? -upm * 0.25) / metrics.scale;
+  const emHeight = top - bottom;
+  const inFrame =
+    union.minY >= bottom - 0.1 * emHeight &&
+    union.maxY <= top + 0.25 * emHeight &&
+    height >= 0.2 * emHeight &&
+    union.minX >= metrics.originX - 0.1 * emHeight;
+  if (inFrame) return identity;
+
+  const targetHeight = metrics.capHeight && metrics.capHeight > 0 ? metrics.capHeight : upm * 0.7;
+  const widest = Math.max(...valid.map((b) => b.maxX - b.minX), 1e-6);
+  const scale = Math.min(targetHeight / height, (upm * 1.2) / widest);
+  const lsb = upm * SIDE_BEARING_RATIO;
+
+  return {
+    applied: true,
+    scale,
+    factor: scale / metrics.scale,
+    resolve: (unit) => {
+      const box = unitBounds(unit);
+      if (!box) return metrics;
+      return {
+        ...metrics,
+        scale,
+        aiEmSize: upm / scale,
+        baselineY: union.minY,
+        originX: box.minX - lsb / scale,
+        advanceWidth: null,
+      };
+    },
+  };
+}
+
 /** Convenience helper for a raw Illustrator contour (no winding normalization). */
 export function transformContourToFontPoints(contour: AiContour, metrics: GuideMetrics): FontContour {
   const nodes = contour.points.map((p) => convertNode(p, metrics));

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { getPresetByGlyphName } from '../data/unicode-presets';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   CUSTOM_UNICODE_PRESETS,
   UNICODE_CATEGORIES,
@@ -9,16 +10,45 @@ import {
   type UnicodePresetEntry,
 } from '../data/unicode-presets';
 import { flattenGlyphContours, getGlyphStatus, type GlyphStatus } from '../core/diacritic-composer';
+import { syncableMark } from '../core/mark-sync';
 import type { UfoGlyph } from '../core/types';
 import { contourBounds, contoursToPathData } from './path-data';
+
+export interface GuideMetricValues {
+  capHeight: number;
+  xHeight: number;
+  ascender: number;
+  descender: number;
+}
 
 export interface UnicodeGridProps {
   glyphs: Record<string, UfoGlyph>;
   busy?: boolean;
   onAssignCell(entry: UnicodePresetEntry): void;
   onBatchAssign(sequence: string): void;
-  onGenerateVietnamese(): void;
+  /** Assign every selected Illustrator object using its name (uniXXXX) as the character. */
+  onNamedAssign?(): void;
+  /** Creates one Illustrator artboard (with guides) per listed glyph. */
+  onCreateArtboards?(entries: UnicodePresetEntry[], refreshGuides?: boolean): void;
+  /** Heights drawn as guides on every artboard (font units); freely editable. */
+  guideMetrics?: GuideMetricValues;
+  onGuideMetricsChange?(next: GuideMetricValues): void;
+  /** Jumps to the glyph's artboard in Illustrator (double-click on a cell). */
+  onOpenArtboard?(glyphName: string): void;
+  /** Reads every artboard of the Illustrator document back into the font. */
+  onReadArtboards?(): void;
+  /** Reads every set .ai file of the active master and opens the preview. */
+  onReadGlyphFiles?(): void;
   onSendToAI(glyphName: string): void;
+  /** A glyph to show and select, e.g. when coming from the compatibility list. */
+  focusGlyph?: string | null;
+  onFocusDone?(): void;
+  /** Removes the glyph from every master (right-click menu). */
+  onDeleteGlyph?(glyphName: string): void;
+  /** Copies this glyph's mark to every letter using it (right-click menu). */
+  onSyncMark?(glyphName: string): void;
+  onCheckMissing?(): void;
+  onAutoSpace?(): void;
   onDecompose?(glyphName: string): void;
   onSelectGlyph?(glyphName: string): void;
 }
@@ -28,9 +58,55 @@ interface PreviewData {
   viewBox: string;
 }
 
-const ROW_HEIGHT = 106;
 const CELL_GAP = 6;
-const MIN_CELL_WIDTH = 76;
+function storedSize(key: string, fallback: number): number {
+  try {
+    return Number(localStorage.getItem(key)) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Slider drawn as a filled bar; Ctrl + wheel over `target` changes it too. */
+function SizeBar(props: {
+  label: string;
+  storageKey: string;
+  min: number;
+  max: number;
+  value: number;
+  target: RefObject<HTMLDivElement | null>;
+  onChange(next: number): void;
+}) {
+  const { label, storageKey, min, max, value, target, onChange } = props;
+  const set = (next: number) => {
+    const clamped = Math.max(min, Math.min(max, next));
+    try {
+      localStorage.setItem(storageKey, String(clamped));
+    } catch {
+      // The size is then only kept for this session.
+    }
+    onChange(clamped);
+  };
+  useEffect(() => {
+    const el = target.current;
+    if (!el) return;
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      set(value - Math.sign(event.deltaY) * 8);
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  });
+  return (
+    <label className="ug-bar">
+      <i style={{ width: `${(100 * (value - min)) / (max - min)}%` }} />
+      <span>{label}</span>
+      <b>{value}</b>
+      <input type="range" min={min} max={max} value={value} onChange={(e) => set(Number(e.target.value))} />
+    </label>
+  );
+}
 const STATUS_DOT: Record<GlyphStatus, string> = {
   empty: 'dot empty',
   direct: 'dot direct',
@@ -56,7 +132,42 @@ function formatNumber(value: number): string {
   return Object.is(rounded, -0) ? '0' : String(rounded);
 }
 
-function buildPreview(glyph: UfoGlyph, glyphs: Record<string, UfoGlyph>): PreviewData | null {
+/** One frame for every glyph, so previews keep the sizes the letters were drawn at. */
+export interface PreviewFrame {
+  width: number;
+  top: number;
+  bottom: number;
+}
+
+/** Horizontal centre of a glyph: its advance, or its ink for zero-width marks. */
+function centerOf(advance: number, minX: number, maxX: number): number {
+  return advance > 0 ? advance / 2 : (minX + maxX) / 2;
+}
+
+export function previewFrame(glyphs: Record<string, UfoGlyph>): PreviewFrame {
+  let half = 350;
+  let top = 800;
+  let bottom = -200;
+  for (const glyph of Object.values(glyphs)) {
+    try {
+      const bounds = contourBounds(flattenGlyphContours(glyph, glyphs));
+      if (!bounds) continue;
+      const center = centerOf(glyph.advanceWidth, bounds.minX, bounds.maxX);
+      half = Math.max(half, center - bounds.minX, bounds.maxX - center, glyph.advanceWidth / 2);
+      top = Math.max(top, bounds.maxY);
+      bottom = Math.min(bottom, bounds.minY);
+    } catch {
+      // A broken glyph has no preview and does not widen the frame.
+    }
+  }
+  return { width: half * 2 + 40, top: top + 20, bottom: bottom - 20 };
+}
+
+export function buildPreview(
+  glyph: UfoGlyph,
+  glyphs: Record<string, UfoGlyph>,
+  frame: PreviewFrame,
+): PreviewData | null {
   try {
     const contours = flattenGlyphContours(glyph, glyphs);
     if (contours.length === 0) return null;
@@ -64,21 +175,15 @@ function buildPreview(glyph: UfoGlyph, glyphs: Record<string, UfoGlyph>): Previe
     if (!bounds) return null;
     const d = contoursToPathData(contours);
     if (!d) return null;
-    const minX = Math.min(bounds.minX, 0);
-    const maxX = Math.max(bounds.maxX, glyph.advanceWidth, 1);
-    const minY = Math.min(bounds.minY, 0);
-    const maxY = Math.max(bounds.maxY, 1);
-    const padX = Math.max((maxX - minX) * 0.08, 10);
-    const padY = Math.max((maxY - minY) * 0.08, 10);
+    const x = centerOf(glyph.advanceWidth, bounds.minX, bounds.maxX) - frame.width / 2;
     return {
       d,
-      viewBox: `${formatNumber(minX - padX)} ${formatNumber(-(maxY + padY))} ${formatNumber(maxX - minX + padX * 2)} ${formatNumber(maxY - minY + padY * 2)}`,
+      viewBox: `${formatNumber(x)} ${formatNumber(-frame.top)} ${formatNumber(frame.width)} ${formatNumber(frame.top - frame.bottom)}`,
     };
   } catch {
     return null;
   }
 }
-
 function parseSearchCodepoint(query: string): number | null {
   const q = query.trim().toLowerCase();
   const uPlus = /^u\s*\+?\s*([0-9a-f]{1,6})$/.exec(q);
@@ -120,8 +225,20 @@ export function UnicodeGrid({
   busy = false,
   onAssignCell,
   onBatchAssign,
-  onGenerateVietnamese,
+  onNamedAssign,
+  onCreateArtboards,
+  onReadArtboards,
+  onReadGlyphFiles,
+  onOpenArtboard,
+  guideMetrics,
+  onGuideMetricsChange,
   onSendToAI,
+  focusGlyph,
+  onFocusDone,
+  onDeleteGlyph,
+  onSyncMark,
+  onCheckMissing,
+  onAutoSpace,
   onDecompose,
   onSelectGlyph,
 }: UnicodeGridProps) {
@@ -137,12 +254,30 @@ export function UnicodeGrid({
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState({ width: 320, height: 360 });
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; entry: UnicodePresetEntry } | null>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [menu]);
 
   // Recomputed on every glyph map change so a base/mark update refreshes all dependent thumbnails.
   const previews = useMemo(() => {
     const out: Record<string, PreviewData | null> = {};
+    const frame = previewFrame(glyphs);
     for (const [name, glyph] of Object.entries(glyphs)) {
-      out[name] = buildPreview(glyph, glyphs);
+      out[name] = buildPreview(glyph, glyphs, frame);
     }
     return out;
   }, [glyphs]);
@@ -188,12 +323,32 @@ export function UnicodeGrid({
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [activeCategory, query]);
 
-  const columns = Math.max(1, Math.floor((viewport.width + CELL_GAP) / (MIN_CELL_WIDTH + CELL_GAP)));
+  const [cellSize, setCellSize] = useState(() => storedSize('scctlm.cell', 84));
+  const [previewSize, setPreviewSize] = useState(() => storedSize('scctlm.preview', 170));
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  const ROW_HEIGHT = Math.round(cellSize * 1.3) + CELL_GAP;
+  const columns = Math.max(1, Math.floor((viewport.width + CELL_GAP) / (cellSize + CELL_GAP)));
   const totalRows = Math.ceil(filtered.length / columns);
   const overscan = 2;
   const startRow = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - overscan);
   const endRow = Math.min(totalRows, Math.ceil((scrollTop + viewport.height) / ROW_HEIGHT) + overscan);
   const slice = filtered.slice(startRow * columns, endRow * columns);
+
+  useEffect(() => {
+    if (!focusGlyph) return;
+    const category = getPresetByGlyphName(focusGlyph)?.category ?? 'custom';
+    if (activeCategory !== category || query) {
+      setActiveCategory(category);
+      setQuery('');
+      return;
+    }
+    // The list now shows that category: select the glyph and bring its row into view.
+    setSelectedName(focusGlyph);
+    onSelectGlyph?.(focusGlyph);
+    const index = filtered.findIndex((entry) => entry.glyphName === focusGlyph);
+    if (index >= 0 && scrollRef.current) scrollRef.current.scrollTop = Math.floor(index / columns) * ROW_HEIGHT;
+    onFocusDone?.();
+  }, [focusGlyph, activeCategory, query, filtered, columns, ROW_HEIGHT, onSelectGlyph, onFocusDone]);
 
   const selectEntry = (entry: UnicodePresetEntry) => {
     setSelectedName(entry.glyphName);
@@ -246,15 +401,16 @@ export function UnicodeGrid({
   };
 
   return (
-    <section className="sc-card">
-      <div className="sc-card-head">
-        <h2 className="sc-card-title">Bảng mã Unicode</h2>
-        <span className="badge badge-muted tabular">
-          {completedCount} / {entries.length} hoàn tất
-        </span>
-      </div>
-
-      <div className="sc-stack">
+    <section
+      className="ug-layout"
+      onKeyDown={(e) => {
+        // Only while a glyph cell has focus, so typing in a field never deletes anything.
+        if (e.key !== 'Delete' || busy || !(e.target as Element).closest('.ug-cell')) return;
+        if (selectedName && glyphs[selectedName]) onDeleteGlyph?.(selectedName);
+      }}
+    >
+      <div className="sc-card ug-side">
+        <h2 className="sc-card-title">Bộ chữ</h2>
         <div className="ug-categories" role="group" aria-label="Danh mục Unicode">
           {UNICODE_CATEGORIES.map((category) => (
             <button
@@ -269,6 +425,12 @@ export function UnicodeGrid({
           ))}
         </div>
 
+        <span className="badge badge-muted tabular">
+          {completedCount} / {entries.length} hoàn tất
+        </span>
+      </div>
+
+      <div className="sc-card ug-main">
         <div className="ug-search-row">
           <svg className="ug-search-icon" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
@@ -287,36 +449,7 @@ export function UnicodeGrid({
           </span>
         </div>
 
-        <div className="sc-row">
-          <button
-            type="button"
-            onClick={onGenerateVietnamese}
-            disabled={busy}
-            className="btn btn-primary btn-lg"
-          >
-            Tạo 134 chữ Tiếng Việt
-          </button>
-        </div>
-
-        <div className="sc-row sc-row-tight">
-          <input
-            value={batchSequence}
-            onChange={(e) => setBatchSequence(e.target.value)}
-            placeholder="Chuỗi, ví dụ ABCDEF hoặc Tiếng Việt"
-            spellCheck={false}
-            aria-label="Chuỗi gán hàng loạt"
-            className="sc-input grow"
-          />
-          <button
-            type="button"
-            onClick={() => onBatchAssign(batchSequence)}
-            disabled={busy || batchSequence.length === 0}
-            className="btn btn-blue"
-          >
-            Gán hàng loạt
-          </button>
-        </div>
-
+        <SizeBar label="Cỡ ô" storageKey="scctlm.cell" min={60} max={220} value={cellSize} target={scrollRef} onChange={setCellSize} />
         {activeCategory === 'custom' && (
           <div className="sc-subcard sc-stack sc-stack-md">
             <div className="sc-grid-3">
@@ -386,8 +519,20 @@ export function UnicodeGrid({
                       key={entry.glyphName}
                       type="button"
                       onClick={() => selectEntry(entry)}
-                      title={`${entry.glyphName} ${formatCodepoints(entry.codepoints)} (${STATUS_LABEL[status]})`}
+                      onDoubleClick={() => onOpenArtboard?.(entry.glyphName)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        selectEntry(entry);
+                        // Keep the menu inside the panel.
+                        setMenu({
+                          x: Math.max(4, Math.min(e.clientX, window.innerWidth - 172)),
+                          y: Math.max(4, Math.min(e.clientY, window.innerHeight - 196)),
+                          entry,
+                        });
+                      }}
+                      title={`${entry.glyphName} ${formatCodepoints(entry.codepoints)} (${STATUS_LABEL[status]}) — nhấn đúp để mở artboard`}
                       aria-pressed={isSelected}
+                      style={{ height: ROW_HEIGHT - CELL_GAP }}
                       className={`ug-cell ${isSelected ? 'is-selected' : ''}`}
                     >
                       <div className="ug-cell-top">
@@ -420,6 +565,22 @@ export function UnicodeGrid({
           )}
         </div>
 
+      </div>
+
+      <div className="ug-actions">
+        <div className="sc-card sc-stack">
+          <div ref={previewRef} className="ug-big" style={{ height: previewSize }}>
+            {selectedEntry && previews[selectedEntry.glyphName] ? (
+              <svg viewBox={previews[selectedEntry.glyphName]!.viewBox} preserveAspectRatio="xMidYMid meet">
+                <g transform="scale(1,-1)">
+                  <path d={previews[selectedEntry.glyphName]!.d} fillRule="evenodd" />
+                </g>
+              </svg>
+            ) : (
+              <span style={{ fontSize: previewSize * 0.6 }}>{selectedEntry ? displayChar(selectedEntry) : '—'}</span>
+            )}
+          </div>
+          <SizeBar label="Cỡ xem" storageKey="scctlm.preview" min={100} max={420} value={previewSize} target={previewRef} onChange={setPreviewSize} />
         <div className="ug-detail">
           {selectedEntry ? (
             <>
@@ -471,7 +632,169 @@ export function UnicodeGrid({
             </p>
           )}
         </div>
+          {selectedEntry && onOpenArtboard && (
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onOpenArtboard(selectedEntry.glyphName)}>
+              Mở trong Illustrator
+            </button>
+          )}
+        </div>
+
+        {(onCreateArtboards || onReadArtboards) && (
+          <div className="sc-card sc-stack">
+            <h2 className="sc-card-title">File .ai của bộ chữ</h2>
+            {onCreateArtboards && (
+              <button type="button" onClick={() => onCreateArtboards(filtered)} disabled={busy || filtered.length === 0} className="btn">
+                Tạo / mở file ({filtered.length} chữ)
+              </button>
+            )}
+            {onReadGlyphFiles && (
+              <button type="button" onClick={onReadGlyphFiles} disabled={busy} className="btn btn-primary">
+                Đọc file và xem thử
+              </button>
+            )}
+            {onReadArtboards && (
+              <button type="button" onClick={onReadArtboards} disabled={busy} className="btn">
+                Đọc file đang mở
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="sc-card sc-stack">
+          <h2 className="sc-card-title">Kiểm tra</h2>
+          {onCheckMissing && (
+            <button type="button" onClick={onCheckMissing} disabled={busy} className="btn">
+              Kiểm tra chữ còn thiếu
+            </button>
+          )}
+          {onAutoSpace && (
+            <button type="button" onClick={onAutoSpace} disabled={busy} className="btn">
+              Canh khoảng cách tự động…
+            </button>
+          )}
+        </div>
+
+        <details className="sc-card">
+          <summary>Ít dùng</summary>
+          <div className="sc-stack" style={{ marginTop: 10 }}>
+        <div className="sc-row sc-row-tight">
+          <input
+            value={batchSequence}
+            onChange={(e) => setBatchSequence(e.target.value)}
+            placeholder="Chuỗi, ví dụ ABCDEF hoặc Tiếng Việt"
+            spellCheck={false}
+            aria-label="Chuỗi gán hàng loạt"
+            className="sc-input grow"
+          />
+          <button
+            type="button"
+            onClick={() => onBatchAssign(batchSequence)}
+            disabled={busy || batchSequence.length === 0}
+            className="btn btn-blue"
+          >
+            Gán hàng loạt
+          </button>
+        </div>
+
+          {onNamedAssign && (
+            <button type="button" onClick={onNamedAssign} disabled={busy} className="btn">
+              Gán theo tên object (uni1EA0…)
+            </button>
+          )}
+            {guideMetrics && onGuideMetricsChange && (
+              <div className="sc-stack sc-stack-md">
+                <div className="sc-grid-2">
+                  {(
+                    [
+                      ['capHeight', 'Cap height (chữ hoa)'],
+                      ['xHeight', 'x-height (chữ thường)'],
+                      ['ascender', 'Ascender'],
+                      ['descender', 'Descender (âm)'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label className="field" key={key}>
+                      <span className="field-label">{label}</span>
+                      {/* Uncontrolled: a controlled number input loses a lone "-" while typing. */}
+                      <input
+                        key={guideMetrics[key]}
+                        type="text"
+                        inputMode="numeric"
+                        defaultValue={guideMetrics[key]}
+                        onBlur={(e) => {
+                          const text = e.target.value.trim();
+                          const value = Number(text);
+                          if (text !== '' && Number.isFinite(value)) onGuideMetricsChange({ ...guideMetrics, [key]: value });
+                          else e.target.value = String(guideMetrics[key]);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.currentTarget.blur();
+                        }}
+                        className="sc-input mono"
+                      />
+                    </label>
+                  ))}
+                </div>
+                <p className="guides-summary">
+                  Đơn vị font (UPM 1000). Đổi xong bấm "Cập nhật guides" để vẽ lại đường guide trên các artboard đã có; artboard mới tạo dùng giá trị này ngay.
+                </p>
+              </div>
+            )}
+          {onCreateArtboards && (
+            <button type="button" onClick={() => onCreateArtboards(filtered, true)} disabled={busy || filtered.length === 0} className="btn">
+              Cập nhật guides
+            </button>
+          )}
+          </div>
+        </details>
       </div>
+
+      {menu && (
+        <div
+          role="menu"
+          className="sc-card sc-stack sc-stack-sm"
+          style={{ position: 'fixed', left: menu.x, top: menu.y, width: 168, zIndex: 50, padding: 6 }}
+        >
+          {onOpenArtboard && (
+            <button type="button" role="menuitem" className="btn btn-sm" onClick={() => onOpenArtboard(menu.entry.glyphName)}>
+              Mở artboard
+            </button>
+          )}
+          <button type="button" role="menuitem" className="btn btn-sm" disabled={busy} onClick={() => onAssignCell(menu.entry)}>
+            Gán từ AI
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="btn btn-sm"
+            disabled={busy || !glyphs[menu.entry.glyphName]}
+            onClick={() => onSendToAI(menu.entry.glyphName)}
+          >
+            Gửi sang AI
+          </button>
+          {onSyncMark && syncableMark(menu.entry.glyphName) && (
+            <button
+              type="button"
+              role="menuitem"
+              className="btn btn-blue btn-sm"
+              disabled={busy || !glyphs[menu.entry.glyphName]}
+              onClick={() => onSyncMark(menu.entry.glyphName)}
+            >
+              Đồng bộ dấu này
+            </button>
+          )}
+          {onDeleteGlyph && (
+            <button
+              type="button"
+              role="menuitem"
+              className="btn btn-amber btn-sm"
+              disabled={busy || !glyphs[menu.entry.glyphName]}
+              onClick={() => onDeleteGlyph(menu.entry.glyphName)}
+            >
+              Xóa glyph
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

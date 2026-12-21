@@ -46,6 +46,8 @@ export interface ProofingCanvasProps {
   onSelectPair(left: string, right: string): void;
   onSelectGlyph(glyphName: string): void;
   onSetPairKern(left: string, right: string, value: number): void;
+  /** Hides the L/R handles so dragging can never move a letter. */
+  kernOnly?: boolean;
   onSetMetric(glyphName: string, field: MetricField, value: number): void;
   onBeginEdit(): void;
   onEndEdit(): void;
@@ -202,6 +204,7 @@ export function ProofingCanvas({
   onEndEdit,
   onUndo,
   onRedo,
+  kernOnly,
 }: ProofingCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -431,7 +434,7 @@ export function ProofingCanvas({
       }
 
       // Selected glyph metrics handles (LSB / RSB).
-      if (selectedGlyph) {
+      if (selectedGlyph && !kernOnly) {
         for (const hit of line.glyphHits) {
           if (hit.glyphName !== selectedGlyph) continue;
           const handleY = baselineY - ((resolvedAscender + resolvedDescender) / 2) * scale;
@@ -475,7 +478,7 @@ export function ProofingCanvas({
       ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
       ctx.fillText('Nhập chuỗi soi chữ để xem trước glyph.', PADDING, PADDING + 16);
     }
-  }, [renderLines, canvasHeight, width, theme, selectedPair, selectedGlyph, resolvedAscender, resolvedDescender, getPath]);
+  }, [renderLines, canvasHeight, width, theme, selectedPair, selectedGlyph, resolvedAscender, resolvedDescender, getPath, kernOnly]);
 
   const findHit = useCallback((x: number, y: number): HitResult | null => {
     const lines = renderLinesRef.current;
@@ -485,7 +488,7 @@ export function ProofingCanvas({
       const lineBottom = baselineY - resolvedDescender * scale;
       if (y < lineTop - 6 || y > lineBottom + 6) continue;
 
-      if (selectedGlyph) {
+      if (selectedGlyph && !kernOnly) {
         const handleY = baselineY - ((resolvedAscender + resolvedDescender) / 2) * scale;
         for (const hit of line.glyphHits) {
           if (hit.glyphName !== selectedGlyph) continue;
@@ -512,7 +515,7 @@ export function ProofingCanvas({
       }
     }
     return null;
-  }, [selectedGlyph, resolvedAscender, resolvedDescender]);
+  }, [selectedGlyph, resolvedAscender, resolvedDescender, kernOnly]);
 
   const handlePointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
     if (event.button !== 0) return;

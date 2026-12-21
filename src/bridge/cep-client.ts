@@ -1,3 +1,4 @@
+import { glyphWatch } from './glyph-watch';
 // CEP <-> ExtendScript transport.
 // - Single-flight queue: one evalScript call at a time, never overlapping.
 // - Payloads travel via random-named temp JSON files; evalScript only receives the
@@ -6,6 +7,7 @@
 //   document is reported as DOCUMENT_CHANGED instead of mutating the wrong file.
 // - Engine load is done once via $.evalFile of the fixed host/*.jsx files.
 
+import type { ArtboardRead, GlyphArtboardLayout } from '../core/artboard-layout';
 import type { DemoArtboardPayload } from '../core/demo-artboard';
 import type { AiGlyphUnit, BridgeResponse, DocumentInfo, FontContour, GuideLine } from '../core/types';
 import { getCepNode } from './node-fs';
@@ -182,6 +184,28 @@ export interface DemoArtboardResult {
   height: number;
   created?: boolean;
   document: DocumentInfo | null;
+  warnings: string[];
+}
+
+export interface CreateGlyphArtboardsPayload {
+  layout: GlyphArtboardLayout;
+  glyphs: { name: string; advanceWidth?: number; contours: FontContour[] }[];
+  /** Redraw ascender/descender/x-height/cap-height guides on artboards that already exist. */
+  refreshGuides?: boolean;
+  /** Replace the artwork of existing artboards with these outlines; adds no artboards. */
+  redraw?: boolean;
+}
+
+export interface CreateGlyphArtboardsResult {
+  created: string[];
+  skipped: string[];
+  refreshed: string[];
+  artboardCount: number;
+  warnings: string[];
+}
+
+export interface ReadGlyphArtboardsResult {
+  artboards: ArtboardRead[];
   warnings: string[];
 }
 
@@ -376,6 +400,55 @@ export class CepClient {
     const res = await this.invoke<Omit<GuidesResult, 'warnings'>>('createGuides', {});
     const data = res.data ?? { guides: [], created: [], document: null };
     return { ...data, warnings: res.warnings ?? [] };
+  }
+
+  /** One artboard per glyph: creates missing artboards (+ guides, + existing outlines). */
+  async createGlyphArtboards(payload: CreateGlyphArtboardsPayload): Promise<CreateGlyphArtboardsResult> {
+    const res = await this.invoke<{ created: string[]; skipped: string[]; refreshed: string[]; artboardCount: number }>(
+      'createGlyphArtboards',
+      payload,
+      false,
+      'draw',
+      120000,
+    );
+    const data = res.data ?? { created: [], skipped: [], refreshed: [], artboardCount: 0 };
+    return { ...data, warnings: res.warnings ?? [] };
+  }
+
+  /** Activates the artboard named after the glyph and fits it in the window. View change only. */
+  async focusGlyphArtboard(name: string): Promise<boolean> {
+    const send = () => this.invoke<{ found: boolean }>('focusGlyphArtboard', { name }, true);
+    // The user may have switched documents since the last call: retry once against the new one.
+    const res = await send().catch((err) => {
+      if (err instanceof BridgeError && err.code === 'DOCUMENT_CHANGED') return send();
+      throw err;
+    });
+    return res.data?.found === true;
+  }
+
+  /** Opens (optionally creates), saves or closes a glyph set file. */
+  async glyphFile(op: 'open' | 'save' | 'close', path: string, create = false): Promise<{ found: boolean; created: boolean; openedNow: boolean }> {
+    const res = await this.invoke<{ found: boolean; created: boolean; openedNow: boolean }>('glyphFile', { op, path, create }, true, 'bridge', 120000);
+    if (op === 'save' || res.data?.created === true) glyphWatch.accept(path);
+    return { found: res.data?.found === true, created: res.data?.created === true, openedNow: res.data?.openedNow === true };
+  }
+
+  /** Renames a set file from its old name, including one that is open. */
+  async migrateGlyphFile(path: string, legacy: string): Promise<void> {
+    await this.invoke('glyphFile', { op: 'migrate', path, legacy }, true, 'bridge', 120000);
+    glyphWatch.accept(path);
+  }
+
+  /** Reads every artboard's artwork as one glyph unit (artboard name = glyph name). */
+  async readGlyphArtboards(): Promise<ReadGlyphArtboardsResult> {
+    const res = await this.invoke<{ artboards: ArtboardRead[]; warnings: string[] }>(
+      'readGlyphArtboards',
+      {},
+      false,
+      'bridge',
+      120000,
+    );
+    return { artboards: res.data?.artboards ?? [], warnings: res.warnings ?? [] };
   }
 
   /** Extracts the Illustrator selection as raw glyph units plus SCCTLM_Guides guides. */

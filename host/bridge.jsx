@@ -13,7 +13,7 @@
   var REQ_NAME = /^[a-f0-9]{32}\.req\.json$/;
   var MAX_DEPTH = 32;
   var MAX_POINTS_PER_CONTOUR = 10000;
-  var MAX_TOTAL_POINTS = 50000;
+  var MAX_TOTAL_POINTS = 400000;
   var MAX_WARNINGS = 200;
 
   function trim(text) {
@@ -442,12 +442,177 @@
     };
   }
 
+  // ---- One artboard per glyph: read every artboard back ------------------------------------
+  // Every top-level item of every visible layer (except the guide layers) is assigned to the
+  // artboard that contains its center, and all of an artboard's artwork becomes ONE glyph unit.
+  var ADVANCE_LAYER_NAME = "SCCTLM_Advance";
+
+  function collectItemInto(unit, it, warnings, state) {
+    var type = it.typename;
+    if (it.hidden === true || it.locked === true) return;
+    if (type === "PathItem") {
+      if (it.guides === true || it.clipping === true) return;
+      var contour = readPathContour(it, warnings, state);
+      if (contour) unit.contours.push(contour);
+    } else if (type === "CompoundPathItem") {
+      if (it.clipping === true) return;
+      collectCompound(it, unit, warnings, state, 0);
+    } else if (type === "GroupItem") {
+      collectGroupChildren(it.pageItems, unit, warnings, state, 0);
+    } else if (type === "TextFrame") {
+      pushWarning(warnings, 'TextFrame "' + String(it.name || "") + '" is not outlined; use Type > Create Outlines.');
+    }
+  }
+
+  function readAdvanceGuides(doc) {
+    var map = {};
+    var layer = findLayer(doc, ADVANCE_LAYER_NAME);
+    if (!layer) return map;
+    for (var i = 0; i < layer.pathItems.length; i++) {
+      var item = layer.pathItems[i];
+      var isGuide = false;
+      try { isGuide = item.guides === true; } catch (ignoreGuide) {}
+      if (!isGuide) continue;
+      var name = "";
+      try { name = String(item.name || ""); } catch (ignoreName) {}
+      if (name.indexOf("advance|") !== 0) continue;
+      try {
+        var x = Number(item.pathPoints[0].anchor[0]);
+        if (isFinite(x)) map[name.substring(8)] = x;
+      } catch (ignorePoint) {}
+    }
+    return map;
+  }
+
+  function actionReadGlyphArtboards(doc) {
+    var warnings = [];
+    var boards = [];
+    var state = { pointCount: 0, truncated: false };
+
+    withDocumentCoordinates(function () {
+      for (var i = 0; i < doc.artboards.length; i++) {
+        var name = "";
+        try { name = String(doc.artboards[i].name || ""); } catch (ignoreName) {}
+        var rect = doc.artboards[i].artboardRect;
+        boards.push({
+          name: name,
+          rect: [Number(rect[0]), Number(rect[1]), Number(rect[2]), Number(rect[3])],
+          advanceX: null,
+          unit: { kind: "group", name: name, contours: [], warnings: [] }
+        });
+      }
+
+      function bucketFor(it) {
+        var b;
+        try { b = it.geometricBounds; } catch (ignoreBounds) { return -1; }
+        if (!b) return -1;
+        var cx = (Number(b[0]) + Number(b[2])) / 2;
+        var cy = (Number(b[1]) + Number(b[3])) / 2;
+        for (var k = 0; k < boards.length; k++) {
+          var r = boards[k].rect;
+          if (cx >= r[0] && cx <= r[2] && cy <= r[1] && cy >= r[3]) return k;
+        }
+        return -1;
+      }
+
+      function visitLayer(layer, depth) {
+        if (depth > 8) return;
+        var lname = "";
+        try { lname = String(layer.name || ""); } catch (ignoreLayerName) {}
+        if (lname === GUIDES_LAYER_NAME || lname === ADVANCE_LAYER_NAME) return;
+        try { if (layer.visible === false) return; } catch (ignoreVisible) {}
+        var items = layer.pageItems;
+        for (var j = 0; j < items.length; j++) {
+          if (state.truncated) return;
+          var it = items[j];
+          var parentOk = false;
+          try { parentOk = it.parent && it.parent.typename === "Layer" && String(it.parent.name) === lname; } catch (ignoreParent) {}
+          if (!parentOk) continue;
+          var idx = bucketFor(it);
+          if (idx < 0) continue;
+          collectItemInto(boards[idx].unit, it, boards[idx].unit.warnings, state);
+        }
+        var subs = layer.layers;
+        for (var s = 0; s < subs.length; s++) visitLayer(subs[s], depth + 1);
+      }
+
+      for (var l = 0; l < doc.layers.length; l++) visitLayer(doc.layers[l], 0);
+    });
+
+    var advances = readAdvanceGuides(doc);
+    var out = [];
+    for (var b = 0; b < boards.length; b++) {
+      var board = boards[b];
+      for (var w = 0; w < board.unit.warnings.length; w++) pushWarning(warnings, board.name + ": " + board.unit.warnings[w]);
+      out.push({
+        name: board.name,
+        rect: board.rect,
+        advanceX: typeof advances[board.name] === "number" ? advances[board.name] : null,
+        unit: board.unit.contours.length > 0 ? board.unit : null
+      });
+    }
+    if (state.truncated) pushWarning(warnings, "Some artwork was skipped because the point limit was reached.");
+    return { data: { artboards: out, warnings: warnings }, warnings: warnings };
+  }
+
   function okResponse(action, data, docInfo, warnings) {
     return { ok: true, action: action, document: docInfo, data: data, warnings: warnings || [] };
   }
 
   function errorResponse(action, code, message, docInfo) {
     return { ok: false, action: action, document: docInfo || null, error: { code: code, message: message } };
+  }
+
+  // Opens, creates, saves or closes one glyph set file (.ai).
+  function actionGlyphFile(payload) {
+    var op = String(payload.op || "");
+    if (op === "migrate") {
+      // Gives a set file its new name, also when it is open in Illustrator.
+      var target = new File(String(payload.path || ""));
+      var old = new File(String(payload.legacy || ""));
+      if (!old.exists || target.exists) return { found: false, created: false, openedNow: false };
+      var oldPath = String(old.fsName).toLowerCase();
+      for (var m = 0; m < app.documents.length; m++) {
+        var candidate = app.documents[m];
+        var candidatePath = "";
+        try { candidatePath = String(candidate.fullName.fsName).toLowerCase(); } catch (ignoreNew) {}
+        if (candidatePath !== oldPath) continue;
+        app.activeDocument = candidate;
+        candidate.saveAs(target, new IllustratorSaveOptions());
+        if (target.exists) old.remove();
+        return { found: target.exists, created: false, openedNow: false };
+      }
+      return { found: old.rename(target.name), created: false, openedNow: false };
+    }
+    if (op === "save" || op === "close") {
+      var current = app.activeDocument;
+      if (String(current.fullName.fsName).toLowerCase() !== String(new File(String(payload.path)).fsName).toLowerCase()) {
+        throw new Error("The active document is not the requested glyph file.");
+      }
+      if (op === "save") current.save();
+      else if (current.saved) current.close(SaveOptions.DONOTSAVECHANGES);
+      return { found: true, created: false, openedNow: false };
+    }
+    var file = new File(String(payload.path || ""));
+    if (!/\.ai$/i.test(file.name)) throw new Error("A glyph file must be an .ai file.");
+    var wanted = String(file.fsName).toLowerCase();
+    for (var i = 0; i < app.documents.length; i++) {
+      var open = app.documents[i];
+      var openPath = "";
+      try { openPath = String(open.fullName.fsName).toLowerCase(); } catch (ignoreUnsaved) {}
+      if (openPath !== wanted) continue;
+      app.activeDocument = open;
+      return { found: true, created: false, openedNow: false };
+    }
+    if (file.exists) {
+      app.open(file);
+      return { found: true, created: false, openedNow: true };
+    }
+    if (payload.create !== true) return { found: false, created: false, openedNow: false };
+    if (!file.parent.exists && !file.parent.create()) throw new Error("Could not create folder " + file.parent.fsName);
+    var made = app.documents.add(DocumentColorSpace.RGB, 1000, 1000);
+    made.saveAs(file, new IllustratorSaveOptions());
+    return { found: true, created: true, openedNow: true };
   }
 
   function handleRequest(req) {
@@ -464,6 +629,12 @@
       return okResponse("ping", { version: String(app.version), document: pingDoc }, pingDoc, []);
     }
 
+    if (action === "glyphFile") {
+      var fileData = actionGlyphFile(req.payload || {});
+      var after = documentInfo(app.documents.length > 0 ? app.activeDocument : null);
+      return okResponse(action, fileData, after, []);
+    }
+
     if (!doc) return errorResponse(action, "NO_DOCUMENT", "No open Illustrator document.", null);
 
     var expect = req.expectDocument;
@@ -474,6 +645,23 @@
     if (action === "createGuides") {
       var guidesResult = actionCreateGuides(doc);
       return okResponse(action, guidesResult.data, docInfo, guidesResult.warnings);
+    }
+    if (action === "focusGlyphArtboard") {
+      var wanted = req.payload ? String(req.payload.name || "") : "";
+      var found = false;
+      for (var fa = 0; fa < doc.artboards.length; fa++) {
+        if (String(doc.artboards[fa].name) !== wanted) continue;
+        doc.artboards.setActiveArtboardIndex(fa);
+        app.executeMenuCommand("fitin");
+        app.redraw();
+        found = true;
+        break;
+      }
+      return okResponse(action, { found: found }, docInfo, []);
+    }
+    if (action === "readGlyphArtboards") {
+      var boardsResult = actionReadGlyphArtboards(doc);
+      return okResponse(action, boardsResult.data, docInfo, boardsResult.warnings);
     }
     if (action === "importSelection") {
       var importResult = actionImportSelection(doc, req.payload);

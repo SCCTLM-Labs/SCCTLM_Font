@@ -39,6 +39,10 @@ export interface KerningInspectorProps {
   onSetMetricLock(glyphName: string, locked: boolean): void;
   onUndo(): void;
   onRedo(): void;
+  kernOnly: boolean;
+  onKernOnlyChange(value: boolean): void;
+  onAutoGroups(): void;
+  onSuggestKern(): void;
 }
 
 const SOURCE_STYLE: Record<KerningSource, string> = {
@@ -168,6 +172,10 @@ export function KerningInspector({
   onSetMetricLock,
   onUndo,
   onRedo,
+  kernOnly,
+  onKernOnlyChange,
+  onAutoGroups,
+  onSuggestKern,
 }: KerningInspectorProps) {
   const [newLeftSuffix, setNewLeftSuffix] = useState('');
   const [newRightSuffix, setNewRightSuffix] = useState('');
@@ -251,6 +259,21 @@ export function KerningInspector({
           </button>
         </div>
       </div>
+
+      <section className="ki-section">
+        <label className="ki-check-row">
+          <input type="checkbox" checked={kernOnly} onChange={(event) => onKernOnlyChange(event.target.checked)} className="sc-check" />
+          Chỉ kern (khóa LSB / RSB để không làm lệch chữ)
+        </label>
+        <div className="sc-row sc-row-tight">
+          <button type="button" onClick={onAutoGroups} className="btn btn-sm">
+            Tạo nhóm chữ có dấu
+          </button>
+          <button type="button" onClick={onSuggestKern} className="btn btn-sm">
+            Gợi ý kern…
+          </button>
+        </div>
+      </section>
 
       <section className="ki-section">
         <h4 className="sc-section-label">Chuỗi soi chữ</h4>
@@ -357,18 +380,21 @@ export function KerningInspector({
               <NumericField
                 key={`${selectedGlyphName}-lsb`}
                 label="LSB"
+                disabled={kernOnly}
                 value={metrics.lsb}
                 onCommit={(value) => onSetMetric(selectedGlyphData.name, 'lsb', value)}
               />
               <NumericField
                 key={`${selectedGlyphName}-rsb`}
                 label="RSB"
+                disabled={kernOnly}
                 value={metrics.rsb}
                 onCommit={(value) => onSetMetric(selectedGlyphData.name, 'rsb', value)}
               />
               <NumericField
                 key={`${selectedGlyphName}-width`}
                 label="Độ rộng"
+                disabled={kernOnly}
                 value={metrics.advance}
                 onCommit={(value) => onSetMetric(selectedGlyphData.name, 'width', value)}
               />

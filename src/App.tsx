@@ -1,14 +1,35 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { BridgeError, CepClient, extensionBaseDir } from './bridge/cep-client';
 import { createCepFs, getCepNode } from './bridge/node-fs';
-import { buildDirectGlyphFromPreset, buildDirectGlyphsFromUnits } from './core/batch-assign';
-import { extractGuideMetrics, transformGlyphUnit, type GuideMetrics } from './core/coord-transform';
+import { claimPanelKeys } from './bridge/key-interest';
+import { glyphWatch } from './bridge/glyph-watch';
+import { lastProject, pickFolder, rememberProject } from './bridge/project-location';
+import {
+  buildDirectGlyphFromPreset,
+  buildDirectGlyphFromUnit,
+  buildDirectGlyphsFromNames,
+  buildDirectGlyphsFromUnits,
+  codepointFromObjectName,
+} from './core/batch-assign';
+import { artboardMetrics, GLYPH_ARTBOARD_LAYOUT, readSpaceGlyph, sameOutline } from './core/artboard-layout';
+import { createAutoFit, extractGuideMetrics, transformGlyphUnit, type GuideMetrics } from './core/coord-transform';
 import {
   DEMO_DEFAULT_HEADLINE,
   buildDemoArtboardLayout,
   toDemoArtboardPayload,
 } from './core/demo-artboard';
 import { decomposeGlyph, flattenGlyphContours, generateVietnameseInStore } from './core/diacritic-composer';
+import { accentsFromArtboard, followBaseWidths, isLinkedGlyph, linkToBases } from './core/base-link';
+import { syncMark } from './core/mark-sync';
+import { masterNameError } from './core/master-name';
+import { VietnameseTab } from './ui/VietnameseTab';
+import { UpdateCard } from './ui/UpdateCard';
+import { ALL_SET_FILES, glyphFilePath, groupBySetFile, legacyGlyphFilePath, setFileOf } from './core/glyph-files';
+import { autoKernGroups, kernTarget, suggestKerning } from './core/kern-tools';
+import { autoSpace, suggestStemGap } from './core/auto-space';
+import { backupProject } from './bridge/backup';
+import type { ReadGlyphArtboardsResult } from './bridge/cep-client';
+import { getUnicodePresetsForCategory } from './data/unicode-presets';
 import {
   DEFAULT_WEIGHT_AXIS,
   defaultLocation,
@@ -66,11 +87,11 @@ function findDemoProjectPath(): string | null {
   const base = extensionBaseDir();
   const candidates: string[] = [];
   if (base) {
-    candidates.push(path.join(base, 'fixtures', 'SCCTLM_TayViet_Demo.scctlm'));
-    candidates.push(path.join(base, '..', 'fixtures', 'SCCTLM_TayViet_Demo.scctlm'));
-    candidates.push(path.join(base, '..', '..', 'fixtures', 'SCCTLM_TayViet_Demo.scctlm'));
+    candidates.push(path.join(base, 'fixtures', 'SCCTLM_Demo.scctlm'));
+    candidates.push(path.join(base, '..', 'fixtures', 'SCCTLM_Demo.scctlm'));
+    candidates.push(path.join(base, '..', '..', 'fixtures', 'SCCTLM_Demo.scctlm'));
   }
-  candidates.push(path.resolve('fixtures', 'SCCTLM_TayViet_Demo.scctlm'));
+  candidates.push(path.resolve('fixtures', 'SCCTLM_Demo.scctlm'));
   for (const candidate of candidates) {
     try {
       if (fs.existsSync(path.join(candidate, 'metainfo.plist'))) return path.resolve(candidate);
@@ -207,6 +228,8 @@ export function App() {
   );
   const [loadedGlyphName, setLoadedGlyphName] = useState<string | null>(null);
   const [workspacePath, setWorkspacePath] = useState(() => defaultWorkspacePath());
+  // Folder the current data was saved to or opened from.
+  const [projectPath, setProjectPath] = useState<string | null>(null);
   const [bridgeWarnings, setBridgeWarnings] = useState<string[]>([]);
   const [editorGlyphName, setEditorGlyphName] = useState<string | null>(null);
   const storeRef = useRef<UfoStore | null>(null);
@@ -221,10 +244,24 @@ export function App() {
   const [selectedPair, setSelectedPair] = useState<SelectedPair | null>(null);
   const [selectedGlyphName, setSelectedGlyphName] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'glyphs' | 'proofing' | 'masters' | 'workspace'>('glyphs');
+  // In-panel confirmation: window.confirm opens as an unusable minimized stub in CEP on Windows.
+  const [confirmBox, setConfirmBox] = useState<{ message: string; resolve(ok: boolean): void } | null>(null);
+  const askConfirm = (message: string) =>
+    new Promise<boolean>((resolve) => setConfirmBox({ message, resolve }));
+  const answerConfirm = (ok: boolean) => {
+    confirmBox?.resolve(ok);
+    setConfirmBox(null);
+  };
+  // Straight-side gap typed in the auto-spacing form; null while closed.
+  const [spacing, setSpacing] = useState<string | null>(null);
+  // "Mới…" form; null while closed.
+  const [newFont, setNewFont] = useState<{ family: string; style: string } | null>(null);
+  const [activeTab, setActiveTab] = useState<'glyphs' | 'vi' | 'proofing' | 'masters' | 'workspace'>('glyphs');
   const [demoHeadline, setDemoHeadline] = useState(DEMO_DEFAULT_HEADLINE);
+  const [autoFit, setAutoFit] = useState(true);
 
   const metrics = useMemo(() => extractGuideMetrics(guides), [guides]);
+  const fit = useMemo(() => createAutoFit(units, metrics, autoFit), [units, metrics, autoFit]);
   const [fontInfo, setFontInfo] = useState<FontInfo>(() => defaultFontInfo(metrics));
 
   // --- Phase 5: multi-master / variable font state ---
@@ -295,8 +332,8 @@ export function App() {
   const imported = useMemo(() => {
     const unit = units[selectedUnit];
     if (!unit) return null;
-    return buildUfoGlyph(unit, glyphName, unicodeHex, metrics);
-  }, [units, selectedUnit, glyphName, unicodeHex, metrics]);
+    return buildUfoGlyph(unit, glyphName, unicodeHex, fit.resolve(unit));
+  }, [units, selectedUnit, glyphName, unicodeHex, fit]);
 
   const loadedGlyph = useMemo<UfoGlyph | null>(() => {
     if (imported) return imported.glyph;
@@ -333,6 +370,9 @@ export function App() {
     const node = getCepNode();
     if (!node) throw new Error('Thao tác workspace cần CEP Node runtime (mở trong Illustrator).');
     if (storeRef.current) return storeRef.current;
+    // In a multi-master project a master without a store has not been saved yet;
+    // opening the project root here would write into the wrong UFO.
+    if (masterStoresRef.current.size > 0) throw new Error('Master này chưa được lưu. Hãy bấm Lưu… trước.');
     const fs = createCepFs(target);
     let store: UfoStore;
     if (await fs.exists('metainfo.plist')) {
@@ -362,6 +402,8 @@ export function App() {
 
   const persistGlyphs = async (list: UfoGlyph[]): Promise<void> => {
     if (list.length === 0) return;
+    // A new, never-saved font has no folder yet: keep it in memory until "Lưu…".
+    if (!storeRef.current && (masterStoresRef.current.size > 0 || !workspacePath.trim())) return;
     const store = await ensureStore();
     await store.saveGlyphs(list);
   };
@@ -400,6 +442,16 @@ export function App() {
     },
     [kerningStore, persistKerningState],
   );
+
+  // Dragging on the canvas edits the pair in force, or the group pair, so accented letters follow.
+  const handleCanvasKern = useCallback(
+    (left: string, right: string, value: number) => {
+      const state = kerningStore.getState();
+      handleSetPairKern(...kernTarget(left, right, state.kerning, state.groups), value);
+    },
+    [kerningStore, handleSetPairKern],
+  );
+  const [kernOnly, setKernOnly] = useState(true);
 
   const handleSetGroupPairKern = useCallback(
     (leftGroup: string, rightGroup: string, value: number) => {
@@ -679,7 +731,7 @@ export function App() {
       setEditorGlyphName(first);
       setStatus({
         kind: 'info',
-        message: `Đã nhân bản "${activeMaster.styleName || activeMaster.name}" thành master "${styleName}" (glyph được sao chép làm điểm khởi đầu).`,
+        message: `Đã nhân bản "${activeMaster.styleName || activeMaster.name}" thành master "${styleName}" (glyph được sao chép làm điểm khởi đầu). Bấm Lưu… để ghi master mới ra đĩa.`,
       });
     },
     [captureMasters, designAxes, kerningStore],
@@ -747,13 +799,22 @@ export function App() {
     setDesignInstances(next.map((instance) => ({ ...instance, location: { ...instance.location } })));
   }, []);
 
-  const handleSaveProject = useCallback(async (): Promise<void> => {
-    const projectRoot = workspacePath.trim();
+  const bindProject = useCallback((path: string): void => {
+    setProjectPath(path);
+    setWorkspacePath(path);
+    rememberProject(path);
+  }, []);
+
+  const handleSaveProject = useCallback(async (rootPath?: string): Promise<void> => {
+    const projectRoot = (rootPath ?? workspacePath).trim();
     if (!projectRoot) throw new Error('Đường dẫn workspace đang trống.');
     if (!getCepNode()) throw new Error('Lưu dự án cần CEP Node runtime (mở trong Illustrator).');
     const current = masterSnapshotsRef.current;
-    if (current.length === 0) throw new Error('Không có master nào để lưu.');
+    if (current.every((master) => Object.keys(master.glyphs).length === 0)) {
+      throw new Error('Chưa có glyph nào để lưu (tránh ghi đè dự án cũ bằng dự án trống).');
+    }
     const rootFs = createCepFs(projectRoot);
+    backupProject(projectRoot);
     const doc: DesignSpaceDocument = {
       formatVersion: '5.0',
       axes: designAxes.map((axis) => ({ ...axis })),
@@ -808,14 +869,16 @@ export function App() {
     setMasters(updatedMasters);
     const activeStore = stores.get(activeMasterNameRef.current);
     if (activeStore) storeRef.current = activeStore;
+    bindProject(projectRoot);
+    const count = updatedMasters.reduce((sum, master) => sum + Object.keys(master.glyphs).length, 0);
     setStatus({
       kind: 'info',
-      message: `Đã lưu font.designspace + ${updatedMasters.length} UFO master vào ${projectRoot}`,
+      message: `Đã lưu ${count} glyph lúc ${new Date().toLocaleTimeString('vi-VN')} vào ${projectRoot}`,
     });
-  }, [workspacePath, designAxes, designInstances, fontInfo, metrics.unitsPerEm, kerningStore]);
+  }, [workspacePath, designAxes, designInstances, fontInfo, metrics.unitsPerEm, kerningStore, bindProject]);
 
-  const handleLoadProject = useCallback(async (): Promise<void> => {
-    const projectRoot = workspacePath.trim();
+  const handleLoadProject = useCallback(async (rootPath?: string, preferred?: string): Promise<void> => {
+    const projectRoot = (rootPath ?? workspacePath).trim();
     if (!projectRoot) throw new Error('Đường dẫn workspace đang trống.');
     if (!getCepNode()) throw new Error('Mở dự án cần CEP Node runtime (mở trong Illustrator).');
     const rootFs = createCepFs(projectRoot);
@@ -856,7 +919,7 @@ export function App() {
       doc.sources.find((source) => isLocationAtDefault(source.location, doc.axes)) ??
       doc.sources[0];
     const activeMaster =
-      loadedMasters.find((master) => master.name === defaultSource.name) ?? loadedMasters[0];
+      loadedMasters.find((master) => master.name === (preferred ?? defaultSource.name)) ?? loadedMasters[0];
     setActiveMasterName(activeMaster.name);
     const activeStore = stores.get(activeMaster.name) ?? null;
     storeRef.current = activeStore;
@@ -870,11 +933,173 @@ export function App() {
     const first = Object.keys(activeMaster.glyphs).sort()[0] ?? null;
     setLoadedGlyphName(first);
     setEditorGlyphName(first);
+    bindProject(projectRoot);
     setStatus({
       kind: 'info',
-      message: `Đã mở font.designspace + ${loadedMasters.length} master từ ${projectRoot}`,
+      message: `Đã mở ${Object.keys(activeMaster.glyphs).length} glyph (${loadedMasters.length} master) từ ${projectRoot}`,
     });
-  }, [workspacePath, kerningStore]);
+  }, [workspacePath, kerningStore, bindProject]);
+
+  const handleRenameMaster = (next: string) =>
+    run(async () => {
+      const name = next.trim();
+      const current = activeMasterNameRef.current;
+      const snapshots = captureMasters();
+      const master = snapshots.find((item) => item.name === current);
+      if (!master || name === (master.styleName || master.name)) return;
+      const problem = masterNameError(name, current, snapshots);
+      if (problem) throw new Error(problem);
+
+      // The set .ai files sit in artboards/<master>, so that folder follows the new name.
+      let undoFolder = () => {};
+      const node = getCepNode();
+      if (node && projectPath) {
+        const fs = node.require('fs') as { existsSync(path: string): boolean; renameSync(from: string, to: string): void };
+        const folderOf = (value: string) => glyphFilePath(projectPath, value, 'Latin').replace(/\/[^/]*$/, '');
+        const from = folderOf(current);
+        const to = folderOf(name);
+        if (from !== to && fs.existsSync(from)) {
+          if (from.toLowerCase() !== to.toLowerCase() && fs.existsSync(to)) {
+            throw new Error(`Thư mục ${to} đã có sẵn, hãy chọn tên khác.`);
+          }
+          try {
+            fs.renameSync(from, to);
+          } catch {
+            throw new Error(`Không đổi được thư mục ${from}. Đóng các file .ai của master này rồi thử lại.`);
+          }
+          const done: [string, string][] = [];
+          undoFolder = () => {
+            done.forEach(([before, after]) => fs.renameSync(after, before));
+            fs.renameSync(to, from);
+          };
+          for (const set of ALL_SET_FILES) {
+            const before = `${to}/${glyphFilePath(projectPath, current, set).split('/').pop()}`;
+            const after = glyphFilePath(projectPath, name, set);
+            if (before !== after && fs.existsSync(before)) {
+              fs.renameSync(before, after);
+              done.push([before, after]);
+            }
+          }
+        }
+      }
+
+      const renamed = snapshots.map((item) => (item.name === current ? { ...item, name, styleName: name } : item));
+      const store = masterStoresRef.current.get(current);
+      masterStoresRef.current.delete(current);
+      if (store) masterStoresRef.current.set(name, store);
+      masterSnapshotsRef.current = renamed;
+      activeMasterNameRef.current = name;
+      setMasters(renamed);
+      setActiveMasterName(name);
+
+      // Save at once, otherwise the project on disk would still point at the old folder.
+      const save = Boolean(projectPath) && renamed.some((item) => Object.keys(item.glyphs).length > 0);
+      if (save) {
+        try {
+          await handleSaveProject(projectPath!);
+        } catch (error) {
+          undoFolder();
+          const restored = snapshots.map((item) => ({ ...item }));
+          masterSnapshotsRef.current = restored;
+          activeMasterNameRef.current = current;
+          setMasters(restored);
+          setActiveMasterName(current);
+          throw error;
+        }
+      }
+      setStatus({
+        kind: 'info',
+        message: `Đã đổi tên master thành "${name}".${save ? ' Dự án đã được lưu.' : ' Bấm Lưu để ghi ra đĩa.'}`,
+      });
+    });
+
+  const [focusGlyph, setFocusGlyph] = useState<string | null>(null);
+
+  const goToGlyph = (glyphName: string, master: string) => {
+    handleSwitchMaster(master);
+    setActiveTab('glyphs');
+    setFocusGlyph(glyphName);
+  };
+
+  /** Copies a glyph from a master that has it into the ones that do not, to be edited there. */
+  const handleCloneGlyph = (glyphName: string) =>
+    run(async () => {
+      const snapshots = captureMasters();
+      const source = snapshots.find((master) => master.glyphs[glyphName]);
+      const targets = snapshots.filter((master) => !master.glyphs[glyphName]);
+      if (!source || targets.length === 0) return;
+      backupNow();
+      const original = source.glyphs[glyphName];
+      const copies = new Map<string, UfoGlyph>();
+      for (const target of targets) {
+        const copy = cloneRecord(original);
+        // A composed glyph only works where its parts exist; otherwise copy the outline itself.
+        if (copy.components?.some((part) => !target.glyphs[part.base])) {
+          copy.contours = cloneRecord(flattenGlyphContours(original, source.glyphs));
+          copy.components = [];
+        }
+        copies.set(target.name, copy);
+        const store =
+          masterStoresRef.current.get(target.name) ??
+          (target.name === activeMasterNameRef.current ? storeRef.current : null);
+        if (store) await store.saveGlyph(copy);
+      }
+      const next = snapshots.map((master) => {
+        const copy = copies.get(master.name);
+        return copy ? { ...master, glyphs: { ...master.glyphs, [glyphName]: copy } } : master;
+      });
+      masterSnapshotsRef.current = next;
+      setMasters(next);
+      const activeCopy = copies.get(activeMasterNameRef.current);
+      if (activeCopy) updateGlyphs((prev) => ({ ...prev, [glyphName]: activeCopy }));
+
+      // An empty artboard already waiting in a set file gets the copied outline; drawn art is left alone.
+      const notes: string[] = [];
+      if (client && projectPath) {
+        for (const target of targets) {
+          const file = glyphFilePath(projectPath, target.name, setFileOf(glyphName));
+          const opened = await client.glyphFile('open', file);
+          if (!opened.found) continue;
+          const board = (await client.readGlyphArtboards()).artboards.find((item) => item.name === glyphName);
+          if (board?.unit) {
+            notes.push(`Artboard "${glyphName}" của ${target.name} đang có nét vẽ nên được giữ nguyên.`);
+          } else {
+            const copy = copies.get(target.name)!;
+            await client.createGlyphArtboards({
+              layout: artboardLayout(),
+              glyphs: [
+                {
+                  name: glyphName,
+                  advanceWidth: copy.advanceWidth,
+                  contours: flattenGlyphContours(copy, { ...target.glyphs, [glyphName]: copy }),
+                },
+              ],
+              redraw: Boolean(board),
+            });
+            await client.glyphFile('save', file);
+          }
+          if (opened.openedNow) await client.glyphFile('close', file);
+        }
+      }
+      setBridgeWarnings(notes);
+      setStatus({
+        kind: 'info',
+        message: `Đã chép "${glyphName}" sang ${targets.map((master) => master.styleName || master.name).join(', ')}. Bấm "Đi tới chữ" rồi mở trong Illustrator để sửa.`,
+      });
+    });
+
+  const handleRecheck = () =>
+    run(async () => {
+      if (!projectPath) return;
+      const ok = await askConfirm(
+        `Đọc lại dự án từ thư mục rồi kiểm tra lại? Thay đổi chưa Lưu (ví dụ kerning) sẽ mất.\n${projectPath}`,
+      );
+      if (!ok) return;
+      setCompatibilityReport(null);
+      await handleLoadProject(projectPath, activeMasterNameRef.current);
+      setBridgeWarnings([]);
+      setStatus({ kind: 'info', message: 'Đã đọc lại dự án từ thư mục và kiểm tra lại.' });
+    });
 
   const handleHighlightInAi = useCallback(
     (glyphName: string) =>
@@ -917,6 +1142,9 @@ export function App() {
     [designAxes, masterSnapshots, designInstances],
   );
 
+  const activeUfoRel = masters.find((master) => master.name === activeMasterName)?.ufoRelPath;
+  const staticUfoPath =
+    projectPath && activeUfoRel ? cepJoin(projectPath, ...activeUfoRel.split('/')) : workspacePath;
   const resolvedDesignSpacePath = workspacePath.trim()
     ? cepJoin(workspacePath.trim(), 'font.designspace')
     : '';
@@ -936,9 +1164,11 @@ export function App() {
       }
       const unit = sourceUnits[selectedUnit] ?? sourceUnits[0];
       if (!unit) throw new Error('Hãy chọn nét vẽ trong Illustrator trước (PathItem, CompoundPathItem hoặc GroupItem).');
-      const built = buildDirectGlyphFromPreset(unit, entry, metrics);
-      await persistGlyphs([built.glyph]);
-      updateGlyphs((prev) => ({ ...prev, [built.glyph.name]: built.glyph }));
+      const assignFit = createAutoFit(sourceUnits, metrics, autoFit);
+      const built = buildDirectGlyphFromPreset(unit, entry, metrics, { resolveMetrics: assignFit.resolve });
+      const list = followBaseWidths(glyphs, [built.glyph]);
+      await persistGlyphs(list);
+      updateGlyphs((prev) => ({ ...prev, ...glyphMapFromList(list) }));
       setEditorGlyphName(built.glyph.name);
       setLoadedGlyphName(built.glyph.name);
       setBridgeWarnings((prev) => [...new Set([...prev, ...built.warnings])]);
@@ -957,16 +1187,14 @@ export function App() {
       setUnits(res.units);
       setSelectedUnit(0);
       const importWarnings = res.warnings;
-      const result = buildDirectGlyphsFromUnits(res.units, sequence, metrics);
+      const batchFit = createAutoFit(res.units, metrics, autoFit);
+      const result = buildDirectGlyphsFromUnits(res.units, sequence, metrics, { resolveMetrics: batchFit.resolve });
       if (result.glyphs.length === 0) {
         throw new Error('Chưa gán glyph nào: hãy chọn nét vẽ và nhập chuỗi ký tự khớp.');
       }
-      await persistGlyphs(result.glyphs);
-      updateGlyphs((prev) => {
-        const next = { ...prev };
-        for (const glyph of result.glyphs) next[glyph.name] = glyph;
-        return next;
-      });
+      const list = followBaseWidths(glyphs, result.glyphs);
+      await persistGlyphs(list);
+      updateGlyphs((prev) => ({ ...prev, ...glyphMapFromList(list) }));
       setEditorGlyphName(result.glyphs[0].name);
       setLoadedGlyphName(result.glyphs[0].name);
       setBridgeWarnings([...new Set([...importWarnings, ...result.warnings])]);
@@ -974,6 +1202,264 @@ export function App() {
         kind: 'info',
         message: `Đã gán hàng loạt ${result.glyphs.length} glyph theo từng hàng từ vùng chọn Illustrator.`,
       });
+    });
+
+  const handleNamedAssign = () =>
+    run(async () => {
+      if (!client) return;
+      const res = await client.importSelection();
+      setDocInfo(res.document);
+      setGuides(res.guides);
+      setUnits(res.units);
+      setSelectedUnit(0);
+      const result = buildDirectGlyphsFromNames(res.units, metrics);
+      if (result.glyphs.length === 0) {
+        throw new Error(
+          'Không gán được glyph nào: hãy chọn các object có tên dạng uni1EA0 (hoặc tên ký tự / tên glyph chuẩn).',
+        );
+      }
+      const list = followBaseWidths(glyphs, result.glyphs);
+      await persistGlyphs(list);
+      updateGlyphs((prev) => ({ ...prev, ...glyphMapFromList(list) }));
+      setEditorGlyphName(result.glyphs[0].name);
+      setLoadedGlyphName(result.glyphs[0].name);
+      const skippedNote =
+        result.skipped.length > 0
+          ? [`Bỏ qua ${result.skipped.length} object không nhận ra tên: ${result.skipped.slice(0, 8).join(', ')}`]
+          : [];
+      setBridgeWarnings([...new Set([...res.warnings, ...result.warnings, ...skippedNote])]);
+      setStatus({
+        kind: 'info',
+        message: `Đã gán ${result.glyphs.length} glyph theo tên object (tỉ lệ ×${result.scale.toFixed(2)}).`,
+      });
+    });
+
+  const toBoard = (entry: { glyphName: string; zeroWidth?: boolean }) => {
+    const existing = glyphs[entry.glyphName];
+    return {
+      name: entry.glyphName,
+      advanceWidth: entry.zeroWidth ? 0 : existing?.advanceWidth,
+      contours: existing ? flattenGlyphContours(existing, glyphs) : [],
+    };
+  };
+
+  const artboardLayout = () => ({
+    ...GLYPH_ARTBOARD_LAYOUT,
+    capHeight: fontInfo.capHeight ?? GLYPH_ARTBOARD_LAYOUT.capHeight,
+    xHeight: fontInfo.xHeight ?? GLYPH_ARTBOARD_LAYOUT.xHeight,
+    ascender: fontInfo.ascender ?? GLYPH_ARTBOARD_LAYOUT.ascender,
+    descender: fontInfo.descender ?? GLYPH_ARTBOARD_LAYOUT.descender,
+  });
+
+  const handleCreateArtboards = (entries: UnicodePresetEntry[], refreshGuides = false) =>
+    run(async () => {
+      if (!client) return;
+      const list = entries.map(toBoard);
+      const layout = artboardLayout();
+      const root = requireProjectFolder();
+      let created = 0;
+      let refreshed = 0;
+      const files: string[] = [];
+      const warnings: string[] = [];
+      for (const [set, part] of groupBySetFile(list, (glyph) => glyph.name)) {
+        const file = glyphFilePath(root, activeMasterName, set);
+        if (!(await client.glyphFile('open', file, !refreshGuides)).found) continue;
+        const res = await client.createGlyphArtboards({ layout, glyphs: part, refreshGuides });
+        await client.glyphFile('save', file);
+        created += res.created.length;
+        refreshed += res.refreshed.length;
+        files.push(file.split('/').pop()!);
+        warnings.push(...res.warnings);
+      }
+      setBridgeWarnings(warnings);
+      setStatus({
+        kind: 'info',
+        message: refreshGuides
+          ? `Đã vẽ lại guides trên ${refreshed} artboard (tạo thêm ${created} artboard mới).`
+          : `Đã tạo ${created} artboard mới trong ${files.join(', ')} (thư mục artboards/${activeMasterName}). Vẽ chữ, lưu file, rồi bấm "Đọc file .ai và xem thử".`,
+      });
+    });
+
+  /** Starts an empty font. Nothing on disk is touched until the user saves. */
+  const handleCreateFont = async () => {
+    if (!newFont) return;
+    const family = newFont.family.trim();
+    const style = newFont.style.trim() || 'Regular';
+    if (!family) {
+      setStatus({ kind: 'error', message: 'Hãy nhập tên font.' });
+      return;
+    }
+    if (glyphCount > 0 && !(await askConfirm('Đóng font đang mở? Phần chưa bấm Lưu… sẽ mất.'))) return;
+    storeRef.current = null;
+    masterStoresRef.current = new Map();
+    fixerRef.current = null;
+    setFixerCanUndo(false);
+    setFixerCanRedo(false);
+    setProjectPath(null);
+    setWorkspacePath('');
+    setDesignAxes([{ ...DEFAULT_WEIGHT_AXIS }]);
+    setDesignInstances([
+      { name: style, styleName: style, location: defaultLocation([DEFAULT_WEIGHT_AXIS]) },
+    ]);
+    setMasters([
+      {
+        name: style,
+        styleName: style,
+        location: defaultLocation([DEFAULT_WEIGHT_AXIS]),
+        glyphs: {},
+        groups: {},
+        kerning: {},
+      },
+    ]);
+    setActiveMasterName(style);
+    setFontInfo({
+      ...defaultFontInfo(metrics),
+      familyName: family,
+      styleName: style,
+      ascender: 800,
+      descender: -200,
+      xHeight: 500,
+      capHeight: 700,
+    });
+    kerningStore.resetState({ glyphs: {}, kerning: {}, groups: {}, proofingStrings: [] });
+    setCompatibilityReport(null);
+    setSelectedPair(null);
+    setSelectedGlyphName(null);
+    setUnits([]);
+    setBridgeWarnings([]);
+    setLoadedGlyphName(null);
+    setEditorGlyphName(null);
+    setActiveTab('glyphs');
+    setNewFont(null);
+    setStatus({ kind: 'info', message: `Đã tạo font mới "${family}" (${style}). Bấm Lưu… để chọn nơi lưu.` });
+  };
+
+  const handleOpenArtboard = (name: string) =>
+    run(async () => {
+      if (!client) return;
+      if (!projectPath) {
+        // Without a project folder only the document already open can be searched.
+        if (!(await client.focusGlyphArtboard(name))) {
+          throw new Error('Hãy bấm Lưu… để chọn thư mục font trước, các file .ai sẽ nằm trong đó.');
+        }
+      } else {
+        const set = setFileOf(name);
+        const file = glyphFilePath(projectPath, activeMasterName, set);
+        // A missing set file or artboard is made on the spot, with the stored outlines drawn on it.
+        const opened = await client.glyphFile('open', file, true);
+        if (opened.created || !(await client.focusGlyphArtboard(name))) {
+          const presets = (['basic-latin', 'vietnamese', 'dau', 'digits-punctuation', 'symbols'] as const)
+            .flatMap((category) => [...getUnicodePresetsForCategory(category)])
+            .filter((entry) => (opened.created ? setFileOf(entry.glyphName) === set : entry.glyphName === name));
+          const entries: { glyphName: string; zeroWidth?: boolean }[] = [...presets];
+          if (!entries.some((entry) => entry.glyphName === name)) entries.push({ glyphName: name });
+          const res = await client.createGlyphArtboards({ layout: artboardLayout(), glyphs: entries.map(toBoard) });
+          await client.glyphFile('save', file);
+          setBridgeWarnings(res.warnings);
+          if (!(await client.focusGlyphArtboard(name))) throw new Error(`Chưa tạo được artboard "${name}".`);
+        }
+      }
+      setStatus({ kind: 'info', message: `Đã mở artboard "${name}". Master đang chọn: ${activeMasterName}.` });
+    });
+
+  const autoBackedUp = useRef(false);
+
+  /** Reads the open document, or every set file of the active master and then shows the preview. */
+  /** `only`: set files the user just saved, read without saving anything back into them. */
+  const handleReadArtboards = (fromSetFiles = false, showPreview = false, only?: string[]) =>    run(async () => {
+      if (!client) return;
+      let res: ReadGlyphArtboardsResult;
+      if (fromSetFiles) {
+        const root = requireProjectFolder();
+        res = { artboards: [], warnings: [] };
+        let count = 0;
+        for (const file of only ?? ALL_SET_FILES.map((set) => glyphFilePath(root, activeMasterName, set))) {
+          const opened = await client.glyphFile('open', file);
+          if (!opened.found) continue;
+          if (!only && !opened.openedNow) await client.glyphFile('save', file);
+          const part = await client.readGlyphArtboards();
+          res.artboards.push(...part.artboards);
+          res.warnings.push(...part.warnings);
+          if (opened.openedNow) await client.glyphFile('close', file);
+          glyphWatch.accept(file);
+          count++;
+        }
+        if (count === 0) throw new Error(`Master ${activeMasterName} chưa có file .ai nào. Hãy bấm "Tạo file .ai" trước.`);
+      } else {
+        res = await client.readGlyphArtboards();
+      }
+      const changed: UfoGlyph[] = [];
+      const warn: string[] = [...res.warnings];
+      const unknown: string[] = [];
+      let unchanged = 0;
+      let empty = 0;
+      for (const board of res.artboards) {
+        const cp = codepointFromObjectName(board.name);
+        if (cp === null) {
+          if (board.unit) unknown.push(board.name || '(không tên)');
+          continue;
+        }
+        if (!board.unit) {
+          const space = readSpaceGlyph(board, cp);
+          if (!space) empty++;
+          else if (Math.abs((glyphs[space.name]?.advanceWidth ?? -10) - space.advanceWidth) <= 1) unchanged++;
+          else changed.push(space);
+          continue;
+        }
+        const boardMetrics = artboardMetrics(board);
+        const built = buildDirectGlyphFromUnit(board.unit, String.fromCodePoint(cp), boardMetrics, {
+          resolveMetrics: () => boardMetrics,
+        });
+        for (const w of built.warnings) warn.push(`${board.name}: ${w}`);
+        const existing = glyphs[built.glyph.name];
+        if (existing && isLinkedGlyph(existing)) {
+          // The letter follows its base glyph; only the accent is read from this artboard.
+          const accents = accentsFromArtboard(existing.contours, built.glyph.contours);
+          if (sameOutline(existing.contours, accents)) unchanged++;
+          else changed.push({ ...existing, contours: accents });
+          continue;
+        }
+        if (
+          existing &&
+          Math.abs(existing.advanceWidth - built.glyph.advanceWidth) <= 1 &&
+          sameOutline(flattenGlyphContours(existing, glyphs), built.glyph.contours)
+        ) {
+          unchanged++;
+          continue;
+        }
+        changed.push(built.glyph);
+      }
+      if (changed.length > 0) {
+        // One safety copy per session before the automatic updates start.
+        if (only && !autoBackedUp.current) {
+          backupNow();
+          autoBackedUp.current = true;
+        }
+        const list = followBaseWidths(glyphs, changed);
+        await persistGlyphs(list);
+        updateGlyphs((prev) => ({ ...prev, ...glyphMapFromList(list) }));
+        setEditorGlyphName(changed[0].name);
+        setLoadedGlyphName(changed[0].name);
+      }
+      if (unknown.length > 0) warn.push(`Bỏ qua artboard không nhận ra tên: ${unknown.slice(0, 8).join(', ')}`);
+      setBridgeWarnings([...new Set(warn)]);
+      let saved = false;
+      if (fromSetFiles && !only) {
+        // The screen has not re-rendered yet, so hand the new data to the save directly.
+        const state = kerningStore.getState();
+        masterSnapshotsRef.current = captureMasters().map((master) =>
+          master.name === activeMasterNameRef.current
+            ? { ...master, glyphs: state.glyphs, groups: state.groups, kerning: state.kerning }
+            : master,
+        );
+        await handleSaveProject(requireProjectFolder());
+        saved = true;
+      }
+      setStatus({
+        kind: 'info',
+        message: `${only ? 'Tự đồng bộ. ' : ''}Đọc ${res.artboards.length} artboard: cập nhật ${changed.length} glyph, ${unchanged} không đổi, ${empty} trống.${saved ? ' Đã lưu dự án.' : ''}`,
+      });
+      if (showPreview) setActiveTab('proofing');
     });
 
   const handleGenerateVietnamese = () =>
@@ -986,7 +1472,13 @@ export function App() {
       const parts = [`Đã tạo ${result.savedNames.length} glyph thành phần Tiếng Việt`];
       if (result.preservedDirect.length > 0) parts.push(`giữ nguyên ${result.preservedDirect.length} glyph trực tiếp`);
       if (result.skipped.length > 0) parts.push(`bỏ qua ${result.skipped.length} (xem cảnh báo)`);
-      setStatus({ kind: 'info', message: `${parts.join(', ')}.` });
+      setStatus({
+        kind: 'info',
+        message:
+          result.savedNames.length === 0 && result.skipped.length === 0 && result.preservedDirect.length > 0
+            ? `Cả ${result.preservedDirect.length} chữ có dấu đã có nét vẽ riêng nên không tạo thêm. Muốn chữ có dấu đổi theo chữ gốc, bấm "Liên kết chữ có dấu với chữ gốc".`
+            : `${parts.join(', ')}.`,
+      });
     });
 
   const handleDecompose = (name: string) =>
@@ -998,6 +1490,297 @@ export function App() {
       updateGlyphs((prev) => ({ ...prev, [decomposed.name]: decomposed }));
       setEditorGlyphName(name);
       setStatus({ kind: 'info', message: `Đã tách "${name}" thành outline Mode A trực tiếp.` });
+    });
+
+  /** Keeps a copy of the saved project before something overwrites it. */
+  const backupNow = () => {
+    if (projectPath) backupProject(projectPath);
+  };
+
+  const requireProjectFolder = (): string => {
+    if (!projectPath) throw new Error('Hãy bấm Lưu… để chọn thư mục font trước, các file .ai sẽ nằm trong đó.');
+    return projectPath;
+  };
+
+  /** Redraws the existing artboards of these glyphs; a failure only warns, the font is already saved. */
+  const redrawArtboards = async (list: UfoGlyph[], map: Record<string, UfoGlyph>): Promise<number> => {
+    if (!client) return 0;
+    try {
+      const boards = list.map((glyph) => ({
+        name: glyph.name,
+        advanceWidth: glyph.advanceWidth,
+        contours: flattenGlyphContours(glyph, map),
+      }));
+      const redraw = async (part: typeof boards) =>
+        (await client.createGlyphArtboards({ layout: GLYPH_ARTBOARD_LAYOUT, glyphs: part, redraw: true })).refreshed.length;
+      // Without set files for this master, redraw in the open document.
+      let total = 0;
+      let used = false;
+      if (projectPath) {
+        for (const [set, part] of groupBySetFile(boards, (glyph) => glyph.name)) {
+          const file = glyphFilePath(projectPath, activeMasterName, set);
+          if (!(await client.glyphFile('open', file)).found) continue;
+          used = true;
+          total += await redraw(part);
+          await client.glyphFile('save', file);
+        }
+      }
+      return used ? total : await redraw(boards);
+    } catch (err) {
+      setBridgeWarnings((prev) => [...prev, `Chưa vẽ lại được artboard: ${describeError(err)}. Đừng "Đọc lại" file cũ.`]);
+      return 0;
+    }
+  };
+
+  /** Lists preset characters the active master lacks, and glyphs identical in every master. */
+  const handleCheckMissing = () => {
+    const wanted = (['basic-latin', 'vietnamese', 'digits-punctuation', 'symbols'] as const).flatMap((category) => [
+      ...getUnicodePresetsForCategory(category),
+    ]);
+    const missing = [...new Set(wanted.filter((entry) => !glyphs[entry.glyphName]).map((entry) => entry.char))];
+    const current = captureMasters();
+    const same =
+      current.length > 1
+        ? Object.values(current[0].glyphs)
+            .filter(
+              (glyph) =>
+                glyph.contours.length > 0 &&
+                current.slice(1).every((m) => m.glyphs[glyph.name] && sameOutline(glyph.contours, m.glyphs[glyph.name].contours)),
+            )
+            .map((glyph) => glyph.name)
+        : [];
+    setBridgeWarnings([
+      ...(missing.length ? [`Còn thiếu ${missing.length} ký tự: ${missing.join(' ')}`] : []),
+      ...(same.length ? [`${same.length} glyph giống hệt nhau giữa các master: ${same.join(', ')}`] : []),
+    ]);
+    setStatus({
+      kind: 'info',
+      message: `Master ${activeMasterName}: thiếu ${missing.length} ký tự, ${same.length} glyph chưa khác nhau giữa các master. Chi tiết ở phần cảnh báo.`,
+    });
+  };
+
+  const handleAutoSpace = (stemGap: number) =>
+    run(async () => {
+      setSpacing(null);
+      if (!Number.isFinite(stemGap) || stemGap < 0) throw new Error('Khoảng hở phải là số không âm.');
+      const updated = autoSpace(glyphs, stemGap);
+      if (updated.length === 0) {
+        setStatus({ kind: 'info', message: 'Khoảng cách đã đúng, không có gì thay đổi.' });
+        return;
+      }
+      const ok = await askConfirm(
+        `Canh khoảng cách ${updated.length} chữ cái (master ${activeMasterName}) và vẽ lại artboard của chúng.\n` +
+          'Chỉnh sửa chưa "Đọc lại" trên các artboard đó sẽ mất. Artboard được vẽ lại trong file .ai của master này (nếu chưa có thì trong file đang mở).',
+      );
+      if (!ok) return;
+      backupNow();
+      await persistGlyphs(updated);
+      const next = { ...glyphs, ...glyphMapFromList(updated) };
+      updateGlyphs((prev) => ({ ...prev, ...glyphMapFromList(updated) }));
+      const redrawn = await redrawArtboards(updated, next);
+      setStatus({ kind: 'info', message: `Đã canh khoảng cách ${updated.length} chữ, vẽ lại ${redrawn} artboard.` });
+    });
+
+  /** Copies the mark of one glyph to all letters using it (active master) and redraws their artboards. */
+  const handleSyncMark = (name: string) =>
+    run(async () => {
+      const result = syncMark(glyphs, name);
+      if (result.error) throw new Error(result.error);
+      if (result.updated.length === 0) {
+        setStatus({ kind: 'info', message: `Dấu của "${name}" đã giống nhau ở các chữ khác.` });
+        return;
+      }
+      const ok = await askConfirm(
+        `Chép dấu của "${name}" sang ${result.updated.length} chữ (master ${activeMasterName}) và vẽ lại artboard của chúng.\n` +
+          'Chỉnh sửa chưa "Đọc lại" trên các artboard đó sẽ mất. Artboard được vẽ lại trong file .ai của master này (nếu chưa có thì trong file đang mở).',
+      );
+      if (!ok) return;
+      backupNow();
+      await persistGlyphs(result.updated);
+      const next = { ...glyphs, ...glyphMapFromList(result.updated) };
+      updateGlyphs((prev) => ({ ...prev, ...glyphMapFromList(result.updated) }));
+      const redrawn = await redrawArtboards(result.updated, next);
+      setBridgeWarnings(
+        result.skipped.length > 0 ? [`Không tách được dấu, giữ nguyên: ${result.skipped.join(', ')}`] : [],
+      );
+      setStatus({
+        kind: 'info',
+        message: `Đã đồng bộ dấu sang ${result.updated.length} chữ, vẽ lại ${redrawn} artboard. Hãy canh lại vị trí dấu rồi "Đọc lại từ artboard".`,
+      });
+    });
+
+  /** Turns each accented glyph's copy of a letter into a link, in every master at once. */
+  const handleLinkBases = () =>
+    run(async () => {
+      const current = captureMasters();
+      const result = linkToBases(current.map((master) => master.glyphs));
+      if (result.linked.length === 0) {
+        setStatus({
+          kind: 'info',
+          message:
+            result.skipped.length > 0
+              ? `Không liên kết được chữ nào: ${result.skipped.length} chữ có phần thân khác chữ gốc.`
+              : 'Các chữ có dấu đã được liên kết từ trước.',
+        });
+        return;
+      }
+      if (!(await askConfirm(`Liên kết ${result.linked.length} chữ có dấu với chữ gốc? Sau đó sửa chữ gốc (ví dụ a) thì các chữ này đổi theo, nét dấu giữ nguyên.`))) return;
+      backupNow();
+      const next: AppMaster[] = [];
+      for (const [index, master] of current.entries()) {
+        const updates = Object.values(result.changed[index]);
+        const store =
+          masterStoresRef.current.get(master.name) ??
+          (master.name === activeMasterNameRef.current ? storeRef.current : null);
+        if (store && updates.length > 0) await store.saveGlyphs(updates);
+        next.push({ ...master, glyphs: { ...master.glyphs, ...result.changed[index] } });
+      }
+      setMasters(next);
+      const active = next.find((master) => master.name === activeMasterNameRef.current) ?? next[0];
+      kerningStore.resetState({
+        glyphs: active.glyphs,
+        kerning: active.kerning,
+        groups: active.groups,
+        proofingStrings: kerningStore.getState().proofingStrings,
+      });
+      // Older Auto-Fix snapshots would undo the links.
+      fixerRef.current = null;
+      setFixerCanUndo(false);
+      setFixerCanRedo(false);
+      setBridgeWarnings(
+        result.skipped.length > 0 ? [`Chưa liên kết (thân chữ khác chữ gốc): ${result.skipped.join(', ')}`] : [],
+      );
+      setStatus({
+        kind: 'info',
+        message: `Đã liên kết ${result.linked.length} chữ có dấu, còn ${result.skipped.length} chữ giữ nguyên.`,
+      });
+    });
+
+  /** Saves new kerning/groups to every master and reloads the active one. */
+  const applyKerning = async (next: AppMaster[]) => {
+    backupNow();
+    await persistChainRef.current;
+    for (const master of next) {
+      const store =
+        masterStoresRef.current.get(master.name) ??
+        (master.name === activeMasterNameRef.current ? storeRef.current : null);
+      if (!store) continue;
+      await store.saveGroups(master.groups);
+      await store.saveKerning(master.kerning);
+    }
+    setMasters(next);
+    const active = next.find((master) => master.name === activeMasterNameRef.current) ?? next[0];
+    kerningStore.resetState({
+      glyphs: active.glyphs,
+      kerning: active.kerning,
+      groups: active.groups,
+      proofingStrings: kerningStore.getState().proofingStrings,
+    });
+  };
+
+  /** The masters to kern, or the workspace itself when there is no master list. */
+  const kernMasters = (): AppMaster[] => {
+    const current = captureMasters();
+    if (current.length > 0) return current;
+    const state = kerningStore.getState();
+    return [{ name: activeMasterNameRef.current, styleName: '', location: {}, ...state }];
+  };
+
+  const handleAutoKernGroups = () =>
+    run(async () => {
+      const current = kernMasters();
+      const names = [...new Set(current.flatMap((master) => Object.keys(master.glyphs)))];
+      const next = current.map((master) => {
+        const made = autoKernGroups(names, master.groups ?? {}, [master.kerning ?? {}]);
+        return { master: { ...master, groups: made.groups, kerning: made.kernings[0] }, added: made.added };
+      });
+      const added = Math.max(...next.map((entry) => entry.added));
+      if (added === 0) {
+        setStatus({ kind: 'info', message: 'Chữ có dấu đã nằm trong nhóm kern từ trước.' });
+        return;
+      }
+      if (!(await askConfirm(`Xếp chữ có dấu vào nhóm kern của chữ gốc (${current.length} master)? Cặp đã kern như AV sẽ áp dụng cho cả ÁV, ÀV…`))) return;
+      await applyKerning(next.map((entry) => entry.master));
+      setStatus({ kind: 'info', message: `Đã thêm ${added} vị trí vào nhóm kern.` });
+    });
+
+  const handleSuggestKern = () =>
+    run(async () => {
+      const current = kernMasters();
+      let total = 0;
+      const next = current.map((master) => {
+        const kerning = { ...master.kerning };
+        for (const s of suggestKerning(master.glyphs, master.kerning ?? {}, master.groups ?? {})) {
+          kerning[s.left] = { ...kerning[s.left], [s.right]: s.value };
+          total++;
+        }
+        return { ...master, kerning };
+      });
+      if (total === 0) {
+        setStatus({ kind: 'info', message: 'Không có cặp nào cần gợi ý (các cặp hay hở đã kern hoặc đã vừa).' });
+        return;
+      }
+      if (!(await askConfirm(`Thêm ${total} giá trị kern gợi ý (${current.length} master)? Cặp bạn đã chỉnh được giữ nguyên. Hãy soát lại bằng mắt.`))) return;
+      await applyKerning(next);
+      setStatus({ kind: 'info', message: `Đã thêm ${total} giá trị kern gợi ý.` });
+    });
+
+  /** Removes a glyph from every master, so the masters stay compatible. */
+  const handleDeleteGlyph = (name: string) =>
+    run(async () => {
+      const current = captureMasters();
+      const dependents = new Set<string>();
+      for (const master of current) {
+        for (const glyph of Object.values(master.glyphs)) {
+          if (glyph.components?.some((component) => component.base === name)) dependents.add(glyph.name);
+        }
+      }
+      if (dependents.size > 0) {
+        const list = [...dependents].slice(0, 6).join(', ');
+        throw new Error(
+          `Không xóa được "${name}": ${dependents.size} glyph đang ghép từ nó (${list}…). Hãy Tách hoặc xóa các glyph đó trước.`,
+        );
+      }
+      const scope = current.length > 1 ? ` khỏi cả ${current.length} master` : '';
+      if (!(await askConfirm(`Xóa glyph "${name}"${scope}? Không hoàn tác được. Artboard trong Illustrator vẫn giữ nguyên, nên nếu còn nét trên đó thì lần Đọc file sau chữ sẽ quay lại.`))) return;
+
+      backupNow();
+      const without = <T,>(record: Record<string, T>): Record<string, T> =>
+        Object.fromEntries(Object.entries(record).filter(([key]) => key !== name));
+      const next: AppMaster[] = [];
+      for (const master of current) {
+        const groups = Object.fromEntries(
+          Object.entries(master.groups ?? {}).map(([group, members]) => [group, members.filter((m) => m !== name)]),
+        );
+        const kerning = Object.fromEntries(
+          Object.entries(without(master.kerning)).map(([left, row]) => [left, without(row)]),
+        );
+        const store =
+          masterStoresRef.current.get(master.name) ??
+          (master.name === activeMasterNameRef.current ? storeRef.current : null);
+        if (store) {
+          await store.deleteGlyph(name);
+          await store.saveGroups(groups);
+          await store.saveKerning(kerning);
+        }
+        next.push({ ...master, glyphs: without(master.glyphs), groups, kerning });
+      }
+      setMasters(next);
+      const active = next.find((master) => master.name === activeMasterNameRef.current) ?? next[0];
+      kerningStore.resetState({
+        glyphs: active.glyphs,
+        kerning: active.kerning,
+        groups: active.groups,
+        proofingStrings: kerningStore.getState().proofingStrings,
+      });
+      // Older Auto-Fix snapshots would bring the deleted glyph back.
+      fixerRef.current = null;
+      setFixerCanUndo(false);
+      setFixerCanRedo(false);
+      if (loadedGlyphName === name) setLoadedGlyphName(null);
+      if (editorGlyphName === name) setEditorGlyphName(null);
+      setSelectedPair(null);
+      setStatus({ kind: 'info', message: `Đã xóa glyph "${name}".` });
     });
 
   const handleSendToAI = (name: string) =>
@@ -1073,54 +1856,9 @@ export function App() {
       });
     });
 
-  const handleSave = () =>
-    run(async () => {
-      const target = workspacePath.trim();
-      if (!target) throw new Error('Đường dẫn workspace đang trống.');
-      const node = getCepNode();
-      if (!node) throw new Error('Lưu cần CEP Node runtime (mở trong Illustrator).');
-      const merged: Record<string, UfoGlyph> = { ...glyphs };
-      if (loadedGlyph) merged[loadedGlyph.name] = loadedGlyph;
-      const all = Object.values(merged);
-      if (all.length === 0) throw new Error('Chưa có gì để lưu: hãy nhập glyph hoặc mở workspace trước.');
-      const fs = createCepFs(target);
-      const baseInfo = defaultFontInfo(metrics);
-      const info: FontInfo = {
-        ...baseInfo,
-        ...fontInfo,
-        unitsPerEm: metrics.unitsPerEm,
-        ascender: fontInfo.ascender ?? metrics.ascender ?? 800,
-        descender: fontInfo.descender ?? metrics.descender ?? -200,
-        xHeight: fontInfo.xHeight ?? metrics.xHeight ?? 500,
-        capHeight: fontInfo.capHeight ?? metrics.capHeight ?? 700,
-        lib: {
-          ...(baseInfo.lib ?? {}),
-          ...(fontInfo.lib ?? {}),
-          'com.scctlm.font': { aiEmSize: metrics.aiEmSize },
-        },
-      };
-      const store = await UfoStore.create(fs, info, all);
-      storeRef.current = store;
-      updateGlyphs(merged);
-      const state = kerningStore.getState();
-      await store.saveGroups(state.groups);
-      await store.saveKerning(state.kerning);
-      const existingLib = await store.loadLib();
-      await store.saveLib(withSavedProofingStrings(existingLib, state.proofingStrings) ?? {});
-      kerningStore.consumeDirtyGlyphs();
-      setLoadedGlyphName(loadedGlyph ? loadedGlyph.name : null);
-      setEditorGlyphName(loadedGlyph ? loadedGlyph.name : null);
-      setStatus({ kind: 'info', message: `Đã lưu ${all.length} glyph vào ${target}` });
-    });
-
-  const handleLoad = () =>
-    run(async () => {
-      const target = workspacePath.trim();
-      if (!target) throw new Error('Đường dẫn workspace đang trống.');
-      const node = getCepNode();
-      if (!node) throw new Error('Mở cần CEP Node runtime (mở trong Illustrator).');
-      const fs = createCepFs(target);
-      const store = await UfoStore.open(fs);
+  /** Opens a folder that holds a single UFO (the older save format). */
+  const loadUfo = async (target: string): Promise<void> => {
+      const store = await UfoStore.open(createCepFs(target));
       storeRef.current = store;
       const doc = await store.toDocument();
       setFontInfo(doc.info);
@@ -1147,14 +1885,129 @@ export function App() {
         }
       }
       setBridgeWarnings([]);
+      masterStoresRef.current = new Map();
+      setMasters([
+        {
+          name: 'Regular',
+          styleName: doc.info.styleName || 'Regular',
+          location: defaultLocation([DEFAULT_WEIGHT_AXIS]),
+          glyphs: map,
+          groups: loadedGroups,
+          kerning: loadedKerning,
+        },
+      ]);
+      setActiveMasterName('Regular');
+      bindProject(target);
       setStatus({ kind: 'info', message: `Đã mở ${doc.glyphs.length} glyph từ ${target}` });
+  };
+
+  const projectKind = async (path: string): Promise<'designspace' | 'ufo' | null> => {
+    const fs = createCepFs(path);
+    if (await fs.exists('font.designspace')) return 'designspace';
+    return (await fs.exists('metainfo.plist')) ? 'ufo' : null;
+  };
+
+  const openProjectAt = async (path: string): Promise<void> => {
+    const kind = await projectKind(path);
+    if (kind === 'designspace') await handleLoadProject(path);
+    else if (kind === 'ufo') await loadUfo(path);
+    else throw new Error(`Thư mục này chưa có dự án SCCTLM Font: ${path}`);
+  };
+
+  // Always ask where to save; the dialog starts in the current project so OK saves in place.
+  const handleSaveClick = () =>
+    run(async () => {
+      const target = pickFolder('Chọn thư mục để lưu dự án font', projectPath ?? lastProject() ?? '');
+      if (!target) return;
+      if (
+        target !== projectPath &&
+        (await projectKind(target)) !== null &&
+        !(await askConfirm(`Thư mục này đã có một dự án. Ghi đè bằng dữ liệu đang mở?\n${target}`))
+      ) {
+        return;
+      }
+      await handleSaveProject(target);
     });
+
+  const handleOpenClick = () =>
+    run(async () => {
+      const target = pickFolder('Chọn thư mục dự án font để mở', projectPath ?? lastProject() ?? '');
+      if (target) await openProjectAt(target);
+    });
+
+  useEffect(() => claimPanelKeys(), []);
+
+  // The panel's own shortcuts (Delete and kerning undo/redo are handled where they apply).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.shiftKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== 's' && key !== 'r') return;
+      e.preventDefault();
+      if (busy || e.repeat) return;
+      if (key === 's') {
+        if (projectPath) void run(() => handleSaveProject(projectPath));
+        else void handleSaveClick();
+      } else if (projectPath && client) {
+        void handleReadArtboards(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // Saving a set .ai file in Illustrator updates the font by itself.
+  const autoSync = useRef(() => {});
+  const triedRename = useRef(new Set<string>());
+  autoSync.current = () => {
+    if (busy || !client || !projectPath || confirmBox) return;
+    // Files made before the master became part of the name are renamed once.
+    const node = getCepNode();
+    if (node) {
+      const fs = node.require('fs') as { existsSync(path: string): boolean };
+      const old = masterSnapshotsRef.current
+        .flatMap((master) =>
+          ALL_SET_FILES.map((set) => ({
+            path: glyphFilePath(projectPath, master.name, set),
+            legacy: legacyGlyphFilePath(projectPath, master.name, set),
+          })),
+        )
+        .filter((file) => !triedRename.current.has(file.legacy) && fs.existsSync(file.legacy) && !fs.existsSync(file.path));
+      if (old.length > 0) {
+        old.forEach((file) => triedRename.current.add(file.legacy));
+        void run(async () => {
+          for (const file of old) await client.migrateGlyphFile(file.path, file.legacy);
+          setStatus({ kind: 'info', message: `Đã đổi tên ${old.length} file .ai cho kèm tên master.` });
+        });
+        return;
+      }
+    }
+    const changed = glyphWatch.poll(ALL_SET_FILES.map((set) => glyphFilePath(projectPath, activeMasterName, set)));
+    if (changed.length === 0) return;
+    // Accepted first, so a file that fails to read is not retried every second.
+    changed.forEach((file) => glyphWatch.accept(file));
+    void handleReadArtboards(true, false, changed);
+  };
+  useEffect(() => {
+    const timer = window.setInterval(() => autoSync.current(), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Reopen the last saved project as soon as the panel starts.
+  const reopenedRef = useRef(false);
+  useEffect(() => {
+    if (reopenedRef.current) return;
+    reopenedRef.current = true;
+    const last = lastProject();
+    if (last && getCepNode()) void run(() => openProjectAt(last));
+  });
+
 
   const handleLoadDemo = () =>
     run(async () => {
       const demoPath = findDemoProjectPath();
       if (!demoPath) {
-        throw new Error('Không tìm thấy fixtures/SCCTLM_TayViet_Demo.scctlm. Chạy scripts/build-demo-font.py rồi npm run build.');
+        throw new Error('Không tìm thấy fixtures/SCCTLM_Demo.scctlm. Chạy scripts/build-inter-demo.py rồi npm run build.');
       }
       if (!getCepNode()) throw new Error('Nạp font demo cần CEP Node runtime (mở trong Illustrator).');
       const fs = createCepFs(demoPath);
@@ -1184,6 +2037,7 @@ export function App() {
         ufoRelPath: '.',
       };
       let loadedMasters: AppMaster[] = [regularMaster];
+      const demoStores = new Map<string, UfoStore>([[regularMaster.name, store]]);
       try {
         const ds = await readDesignSpace(fs, 'font.designspace');
         const extra: AppMaster[] = [];
@@ -1195,6 +2049,7 @@ export function App() {
             const masterDoc = await masterStore.toDocument();
             const masterMap: Record<string, UfoGlyph> = {};
             for (const glyph of masterDoc.glyphs) masterMap[glyph.name] = glyph;
+            demoStores.set(source.name, masterStore);
             extra.push({
               name: source.name,
               styleName: source.styleName || masterDoc.info.styleName || source.name,
@@ -1220,6 +2075,9 @@ export function App() {
       }
       setMasters(loadedMasters);
       setActiveMasterName(regularMaster.name);
+      masterStoresRef.current = demoStores;
+      // The demo is not the user's project: drop the "Dự án" binding.
+      setProjectPath(null);
       setWorkspacePath(demoPath);
       setSelectedPair(null);
       setSelectedGlyphName(null);
@@ -1272,14 +2130,30 @@ export function App() {
   const exportLabel = fontInfo.familyName;
 
   const tabs: Array<{ id: typeof activeTab; label: string; count?: number }> = [
-    { id: 'glyphs', label: 'Ký tự', count: glyphCount },
-    { id: 'proofing', label: 'Soi & Kerning' },
-    { id: 'masters', label: 'Masters', count: masterSnapshots.length },
+    { id: 'glyphs', label: 'Vẽ chữ' },
+    { id: 'vi', label: 'Dấu Việt' },
+    { id: 'proofing', label: 'Kern' },
+    { id: 'masters', label: 'Master' },
     { id: 'workspace', label: 'Dự án' },
   ];
 
+  const handleOpenProjectFolder = () => {
+    const childProcess = getCepNode()?.require('child_process') as
+      | { execFile(file: string, args: string[]): void }
+      | undefined;
+    // Explorer only understands backslashes.
+    if (childProcess && projectPath) childProcess.execFile('explorer.exe', [projectPath.split('/').join('\\')]);
+  };
+
   const renderTabIcon = (id: typeof activeTab) => {
     switch (id) {
+      case 'vi':
+        return (
+          <svg className="tab-ic" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m7 8 5-4 5 4" />
+            <circle cx="12" cy="16" r="5" />
+          </svg>
+        );
       case 'glyphs':
         return (
           <svg className="tab-ic" viewBox="0 0 24 24" aria-hidden="true">
@@ -1324,79 +2198,219 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <header className="brand">
-        <span className="brand-mark" aria-hidden="true">F</span>
-        <span className="wordmark">
-          SCCTLM <b>Font</b>
-        </span>
-        {version && <span className="version-chip">AI {version}</span>}
-        <span
-          className={`status-dot ${status.kind === 'error' ? 'is-error' : client ? 'is-on' : ''}`}
-          title={client ? (docInfo ? `Đã kết nối — ${docInfo.name}` : 'Đã kết nối — chưa mở tài liệu') : 'Ngoài Illustrator'}
-        />
-        <span className="doc-chip">
-          {docInfo ? (
-            <>
-              <span className="muted">Tài liệu</span> <b>{docInfo.name}</b>
-            </>
-          ) : (
-            <span>Chưa mở tài liệu</span>
+      <header className="top">
+        <div className="top-card top-name" title={docInfo ? `Đã kết nối — ${docInfo.name}` : 'Chưa mở tài liệu'}>
+          <b>{fontInfo.familyName || 'SCCTLM Font'}</b>
+          <span>
+            <span className={`status-dot ${status.kind === 'error' ? 'is-error' : client ? 'is-on' : ''}`} />
+            {version ? ` AI ${version}` : ' Ngoài Illustrator'}
+          </span>
+        </div>
+        <nav className="top-card tabs" role="tablist" aria-label="Không gian làm việc SCCTLM Font">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              className={`tab ${activeTab === tab.id ? 'on' : ''}`}
+              onClick={() => setActiveTab(tab.id)}
+            >
+              {renderTabIcon(tab.id)}
+              <span>{tab.label}</span>
+            </button>
+          ))}
+        </nav>
+        <span className="bar-spacer" />
+        <div className="top-card">
+          <button type="button" className="btn" onClick={() => setNewFont({ family: '', style: 'Regular' })} disabled={busy}>
+            Mới
+          </button>
+          <button type="button" className="btn" onClick={handleOpenClick} disabled={busy || !getCepNode()}>
+            Mở
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => (projectPath ? void run(() => handleSaveProject(projectPath)) : void handleSaveClick())}
+            disabled={busy || !getCepNode()}
+          >
+            Lưu
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => setExportOpen(true)} disabled={busy}>
+            Xuất font
+          </button>
+        </div>
+        <span className="top-break" />
+        <div className="top-card">
+          <div className="seg" role="group" aria-label="Master đang chọn">
+            {masterSnapshots.map((master) => (
+              <button
+                key={master.name}
+                type="button"
+                className={`seg-btn ${master.name === activeMasterName ? 'on' : ''}`}
+                aria-pressed={master.name === activeMasterName}
+                disabled={busy}
+                onClick={() => handleSwitchMaster(master.name)}
+              >
+                {master.styleName || master.name}
+              </button>
+            ))}
+          </div>
+          <button type="button" className="btn" onClick={() => setActiveTab('masters')}>
+            + Master
+          </button>
+        </div>
+        <div className="top-card top-path">
+          <div>
+            <small>{projectPath ? 'Đã lưu dự án tại' : 'Chưa lưu dự án'}</small>
+            <span title={projectPath ?? undefined}>{projectPath ?? 'Bấm Lưu trước khi tắt Illustrator.'}</span>
+          </div>
+          {projectPath && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || !client}
+              onClick={() => handleReadArtboards(true)}
+              title="Lưu file .ai đang mở, đọc các chữ vào font và lưu dự án"
+            >
+              Đọc file
+            </button>
           )}
-        </span>
+          {projectPath && (
+            <button type="button" className="btn" onClick={handleOpenProjectFolder}>
+              Mở thư mục
+            </button>
+          )}
+        </div>
       </header>
+      {confirmBox && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+        >
+          <div className="sc-card sc-stack sc-stack-md" style={{ maxWidth: 340 }}>
+            <p style={{ margin: 0, whiteSpace: 'pre-line', wordBreak: 'break-word' }}>{confirmBox.message}</p>
+            <div className="sc-row sc-row-tight">
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => answerConfirm(true)}>
+                Đồng ý
+              </button>
+              <button type="button" autoFocus className="btn btn-sm" onClick={() => answerConfirm(false)}>
+                Hủy
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {spacing !== null && (
+        <form
+          className="sc-card sc-stack sc-stack-md"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleAutoSpace(spacing.trim() === '' ? NaN : Number(spacing));
+          }}
+        >
+          <label className="field">
+            <span className="field-label">Khoảng hở cạnh nét thẳng (đơn vị font; nét tròn và chéo tự hẹp hơn)</span>
+            <input autoFocus className="sc-input mono" inputMode="numeric" value={spacing} onChange={(e) => setSpacing(e.target.value)} />
+          </label>
+          <div className="sc-row sc-row-tight">
+            <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
+              Canh
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setSpacing(null)}>
+              Hủy
+            </button>
+          </div>
+        </form>
+      )}
 
       <div className="status-banner" data-kind={status.kind} role="status">
         {status.message}
       </div>
-
-      <div className="workspace-bar">
-        <span className="ws-label">Master</span>
-        <select
-          className="sc-select ws-master"
-          value={activeMasterName}
-          onChange={(e) => handleSwitchMaster(e.target.value)}
-          aria-label="Master đang chọn"
-          disabled={busy}
-        >
-          {masterSnapshots.map((master) => (
-            <option key={master.name} value={master.name}>
-              {master.styleName || master.name}
-            </option>
+      {warnings.length > 0 && (
+        <ul className="warn-list">
+          {warnings.map((w, i) => (
+            <li key={i}>{w}</li>
           ))}
-        </select>
-        <span className="ws-metric">
-          {glyphCount} glyph · {kernRowCount} dòng kern
-        </span>
-        <span className="bar-spacer" />
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          onClick={() => setExportOpen(true)}
-          disabled={busy}
-        >
-          Xuất font…
-        </button>
-      </div>
+        </ul>
+      )}
 
-      <nav className="tabs" role="tablist" aria-label="Không gian làm việc SCCTLM Font">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            className={`tab ${activeTab === tab.id ? 'on' : ''}`}
-            onClick={() => setActiveTab(tab.id)}
-          >
-            {renderTabIcon(tab.id)}
-            <span>{tab.label}</span>
-            {tab.count !== undefined && <span className="tab-count">{tab.count}</span>}
-          </button>
-        ))}
-      </nav>
+
+      {newFont && (
+        <form
+          className="sc-card sc-stack sc-stack-md"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleCreateFont();
+          }}
+        >
+          <label className="field">
+            <span className="field-label">Tên font mới</span>
+            <input
+              autoFocus
+              className="sc-input"
+              value={newFont.family}
+              onChange={(e) => setNewFont({ ...newFont, family: e.target.value })}
+              placeholder="Ví dụ: SCCTLM Ruby"
+            />
+          </label>
+          <label className="field">
+            <span className="field-label">Kiểu đầu tiên (Regular, Light, Bold…)</span>
+            <input
+              className="sc-input"
+              value={newFont.style}
+              onChange={(e) => setNewFont({ ...newFont, style: e.target.value })}
+            />
+          </label>
+          <div className="sc-row sc-row-tight">
+            <button type="submit" className="btn btn-primary btn-sm">
+              Tạo
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setNewFont(null)}>
+              Hủy
+            </button>
+          </div>
+        </form>
+      )}
+
 
       {activeTab === 'glyphs' && (
         <div className="glyphs-workspace" role="tabpanel" aria-label="Không gian Ký tự">
+          <div className="glyphs-grid">
+            <UnicodeGrid
+              glyphs={glyphs}
+              busy={busy}
+              onAssignCell={handleAssignCell}
+              onBatchAssign={handleBatchAssign}
+              onNamedAssign={handleNamedAssign}
+              onCreateArtboards={handleCreateArtboards}
+              guideMetrics={{
+                capHeight: fontInfo.capHeight ?? 700,
+                xHeight: fontInfo.xHeight ?? 500,
+                ascender: fontInfo.ascender ?? 800,
+                descender: fontInfo.descender ?? -200,
+              }}
+              onGuideMetricsChange={(next) => setFontInfo((prev) => ({ ...prev, ...next }))}
+              onReadArtboards={() => handleReadArtboards()}
+              onReadGlyphFiles={() => handleReadArtboards(true, true)}
+              onOpenArtboard={handleOpenArtboard}
+              onSendToAI={handleSendToAI}
+              focusGlyph={focusGlyph}
+              onFocusDone={() => setFocusGlyph(null)}
+              onDeleteGlyph={handleDeleteGlyph}
+              onSyncMark={handleSyncMark}
+              onCheckMissing={handleCheckMissing}
+              onAutoSpace={() => setSpacing(String(suggestStemGap(glyphs)))}
+              onDecompose={handleDecompose}
+              onSelectGlyph={setEditorGlyphName}
+            />
+          </div>
+
+          <details className="sc-card glyphs-advanced">
+            <summary>Công cụ nâng cao: lấy nét đang chọn, xem outline</summary>
           <section className="sc-card bridge-panel glyphs-bridge">
             <div className="sc-card-head">
               <h2 className="sc-card-title">Cầu nối Illustrator</h2>
@@ -1451,6 +2465,13 @@ export function App() {
                   />
                 </label>
               </div>
+              <label className="sc-row" style={{ gap: 8, alignItems: 'center' }}>
+                <input type="checkbox" checked={autoFit} onChange={(e) => setAutoFit(e.target.checked)} />
+                <span>
+                  Tự scale vừa khung
+                  {units.length > 0 && fit.applied ? ` (đang phóng ×${fit.factor.toFixed(2)})` : ''}
+                </span>
+              </label>
               {units.length > 1 && (
                 <label className="field">
                   <span className="field-label">Đơn vị glyph đang chọn</span>
@@ -1476,22 +2497,6 @@ export function App() {
             </div>
           </section>
 
-          <div className="glyphs-grid">
-            <UnicodeGrid
-              glyphs={glyphs}
-              busy={busy}
-              onAssignCell={handleAssignCell}
-              onBatchAssign={handleBatchAssign}
-              onGenerateVietnamese={handleGenerateVietnamese}
-              onSendToAI={handleSendToAI}
-              onDecompose={handleDecompose}
-              onSelectGlyph={setEditorGlyphName}
-            />
-          </div>
-
-          <div className="glyphs-anchor">
-            <AnchorEditor glyph={editorGlyph} glyphs={glyphs} busy={busy} onSaveGlyph={handleGlyphChange} />
-          </div>
 
           <section className="sc-card glyphs-outline">
             <div className="sc-card-head">
@@ -1499,15 +2504,24 @@ export function App() {
               {loadedGlyph && <span className="badge badge-muted mono">{loadedGlyph.name}</span>}
             </div>
             <OutlinePreview glyph={loadedGlyph} />
-            {warnings.length > 0 && (
-              <ul className="warn-list" style={{ marginTop: 8 }}>
-                {warnings.map((w, i) => (
-                  <li key={i}>{w}</li>
-                ))}
-              </ul>
-            )}
           </section>
+          </details>
         </div>
+      )}
+
+      {activeTab === 'vi' && (
+        <VietnameseTab
+          glyphs={glyphs}
+          busy={busy}
+          onSelectGlyph={setEditorGlyphName}
+          onOpenArtboard={handleOpenArtboard}
+          onSyncMark={handleSyncMark}
+          onGenerate={handleGenerateVietnamese}
+          onLinkBases={handleLinkBases}
+          onDeleteGlyph={handleDeleteGlyph}
+        >
+          <AnchorEditor glyph={editorGlyph} glyphs={glyphs} busy={busy} onSaveGlyph={handleGlyphChange} />
+        </VietnameseTab>
       )}
 
       {activeTab === 'proofing' && (
@@ -1651,7 +2665,8 @@ export function App() {
               selectedGlyph={selectedGlyphName}
               onSelectPair={handleSelectPair}
               onSelectGlyph={setSelectedGlyphName}
-              onSetPairKern={handleSetPairKern}
+              onSetPairKern={handleCanvasKern}
+              kernOnly={kernOnly}
               onSetMetric={handleSetMetric}
               onBeginEdit={handleBeginEdit}
               onEndEdit={handleEndEdit}
@@ -1674,6 +2689,10 @@ export function App() {
                 onRemoveProofingString={handleRemoveProofingString}
                 onSelectPair={handleSelectPair}
                 onSelectGlyph={setSelectedGlyphName}
+                kernOnly={kernOnly}
+                onKernOnlyChange={setKernOnly}
+                onAutoGroups={handleAutoKernGroups}
+                onSuggestKern={handleSuggestKern}
                 onSetPairKern={handleSetPairKern}
                 onRemovePairKern={handleRemovePairKern}
                 onSetGroupPairKern={handleSetGroupPairKern}
@@ -1709,6 +2728,10 @@ export function App() {
             onInstancesChange={handleInstancesChange}
             onSwitchMaster={handleSwitchMaster}
             onCloneMaster={handleCloneMaster}
+            onRenameMaster={handleRenameMaster}
+            onGoToGlyph={goToGlyph}
+            onCloneGlyph={handleCloneGlyph}
+            onRecheck={projectPath ? handleRecheck : undefined}
             onRemoveMaster={handleRemoveMaster}
             onUpdateMasterLocation={handleUpdateMasterLocation}
             onAutoFix={handleAutoFix}
@@ -1731,6 +2754,7 @@ export function App() {
 
       {activeTab === 'workspace' && (
         <div className="app-panel" role="tabpanel" aria-label="Dự án và xuất font">
+          <UpdateCard />
           <section className="sc-card">
             <div className="sc-card-head">
               <h2 className="sc-card-title">Workspace UFO v3</h2>
@@ -1744,6 +2768,7 @@ export function App() {
                   onChange={(e) => {
                     setWorkspacePath(e.target.value);
                     storeRef.current = null;
+                    setProjectPath(null);
                   }}
                   spellCheck={false}
                   className="sc-input workspace-path-input"
@@ -1753,26 +2778,26 @@ export function App() {
                 <div className="sc-row sc-row-tight">
                   <button
                     type="button"
-                    onClick={handleSave}
+                    onClick={handleSaveClick}
                     disabled={busy || !getCepNode()}
                     className="btn btn-primary"
                   >
-                    Lưu .scctlm
+                    Lưu…
                   </button>
                   <button
                     type="button"
-                    onClick={handleLoad}
+                    onClick={handleOpenClick}
                     disabled={busy || !getCepNode()}
                     className="btn"
                   >
-                    Mở .scctlm
+                    Mở…
                   </button>
                   <button
                     type="button"
                     onClick={handleLoadDemo}
                     disabled={busy || !getCepNode()}
                     className="btn btn-blue"
-                    title="Nạp fixtures/SCCTLM_TayViet_Demo.scctlm (Regular + Light/Bold masters)"
+                    title="Nạp fixtures/SCCTLM_Demo.scctlm (Regular + Light/Bold masters)"
                   >
                     Nạp Font Demo
                   </button>
@@ -1817,7 +2842,7 @@ export function App() {
           onClose={() => setExportOpen(false)}
           glyphs={glyphs}
           fontInfo={fontInfo}
-          workspacePath={workspacePath}
+          workspacePath={staticUfoPath}
           designSpacePath={resolvedDesignSpacePath}
           projectRoot={workspacePath.trim() || undefined}
           axes={designAxes}

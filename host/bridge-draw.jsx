@@ -689,6 +689,259 @@
     return result;
   }
 
+  // ---- One artboard per glyph ------------------------------------------------------------
+  // Creates (or extends) a grid of equally sized artboards, one per glyph. Artboard names are
+  // the glyph names. Each artboard gets metric guides (locked layer SCCTLM_Guides, names
+  // "<kind>|<glyph>") and a draggable advance guide (unlocked layer SCCTLM_Advance, name
+  // "advance|<glyph>"). Existing outlines are drawn on layer SCCTLM_Glyphs.
+  var GLYPH_LAYER_NAME = "SCCTLM_Glyphs";
+  var ADVANCE_LAYER_NAME = "SCCTLM_Advance";
+  var MAX_GLYPH_ARTBOARDS = 1000;
+
+  function layoutNumber(layout, key) {
+    var value = layout ? Number(layout[key]) : NaN;
+    if (!isFinite(value)) throw new Error("Layout value \"" + key + "\" is missing or not a number.");
+    return value;
+  }
+
+  function isOurArtboard(rect, width, height) {
+    return Math.abs((rect[2] - rect[0]) - width) < 0.5 && Math.abs((rect[1] - rect[3]) - height) < 0.5;
+  }
+
+  function drawGlyphOutlines(layer, glyph, originX, baselineY, scale, warnings) {
+    var contours = glyph.contours;
+    if (!isArray(contours) || contours.length === 0) return 0;
+    function toAiX(value) { return originX + value * scale; }
+    function toAiY(value) { return baselineY + value * scale; }
+    var container = layer;
+    var compound = null;
+    if (contours.length > 1 && layer.compoundPathItems && typeof layer.compoundPathItems.add === "function") {
+      compound = layer.compoundPathItems.add();
+      container = compound;
+    }
+    var drawn = 0;
+    for (var c = 0; c < contours.length; c++) {
+      var data = contourToAi(contours[c], toAiX, toAiY);
+      if (!data) continue;
+      var path = container.pathItems.add();
+      path.setEntirePath(data.anchors);
+      path.closed = data.closed;
+      for (var p = 0; p < data.anchors.length; p++) {
+        var pp = path.pathPoints[p];
+        pp.leftDirection = data.lefts[p];
+        pp.rightDirection = data.rights[p];
+        try { pp.pointType = data.smooths[p] ? PointType.SMOOTHPOINT : PointType.CORNERPOINT; } catch (ignorePointType) {}
+      }
+      path.filled = true;
+      path.stroked = false;
+      try {
+        var black = new RGBColor();
+        black.red = 0; black.green = 0; black.blue = 0;
+        path.fillColor = black;
+      } catch (ignoreColor) {}
+      drawn++;
+    }
+    try {
+      if (compound) compound.name = String(glyph.name);
+    } catch (ignoreName) {}
+    if (compound && drawn === 0) {
+      try { compound.remove(); } catch (ignoreRemove) {}
+    }
+    return drawn;
+  }
+
+  // Removes the artwork on one artboard (guides and advance layers excluded) before a redraw.
+  function clearArtboardArt(doc, rect) {
+    for (var l = 0; l < doc.layers.length; l++) {
+      var layer = doc.layers[l];
+      if (layer.locked || !layer.visible) continue;
+      if (layer.name === GUIDES_LAYER_NAME || layer.name === ADVANCE_LAYER_NAME) continue;
+      for (var i = layer.pageItems.length - 1; i >= 0; i--) {
+        var item = layer.pageItems[i];
+        var b = item.geometricBounds;
+        var x = (b[0] + b[2]) / 2;
+        var y = (b[1] + b[3]) / 2;
+        if (x >= rect[0] && x <= rect[2] && y <= rect[1] && y >= rect[3]) item.remove();
+      }
+    }
+  }
+
+  function createGlyphArtboards(doc, payload, warnings) {
+    var layout = payload.layout;
+    var width = layoutNumber(layout, "width");
+    var height = layoutNumber(layout, "height");
+    var originOffset = layoutNumber(layout, "originX");
+    var baselineOffset = layoutNumber(layout, "baseline");
+    var unitScale = layoutNumber(layout, "scale");
+    if (!(unitScale > 0)) throw new Error("Artboard layout scale must be positive.");
+    var ascender = layoutNumber(layout, "ascender");
+    var descender = layoutNumber(layout, "descender");
+    var xHeight = layoutNumber(layout, "xHeight");
+    var capHeight = layoutNumber(layout, "capHeight");
+    var gap = layoutNumber(layout, "gap");
+    var columns = Math.max(1, Math.floor(layoutNumber(layout, "columns")));
+    var defaultAdvance = layoutNumber(layout, "defaultAdvance");
+    if (!(width > 0) || !(height > 0)) throw new Error("Artboard layout has an invalid size.");
+
+    var glyphs = payload.glyphs;
+    if (!isArray(glyphs) || glyphs.length === 0) throw new Error("No glyphs to create artboards for.");
+    if (glyphs.length > MAX_GLYPH_ARTBOARDS) throw new Error("Too many glyphs (limit " + MAX_GLYPH_ARTBOARDS + ").");
+
+    // Existing artboards of this layout define where the grid continues.
+    var ours = 0;
+    var gridLeft = null;
+    var gridTop = null;
+    var maxRight = null;
+    var maxTop = null;
+    for (var a = 0; a < doc.artboards.length; a++) {
+      var r = doc.artboards[a].artboardRect;
+      if (maxRight === null || r[2] > maxRight) maxRight = r[2];
+      if (maxTop === null || r[1] > maxTop) maxTop = r[1];
+      if (isOurArtboard(r, width, height)) {
+        ours++;
+        if (gridLeft === null || r[0] < gridLeft) gridLeft = r[0];
+        if (gridTop === null || r[1] > gridTop) gridTop = r[1];
+      }
+    }
+
+    // A pristine default artboard is reused for the first glyph.
+    var reuseDefault = false;
+    if (ours === 0 && doc.artboards.length === 1) {
+      var onlyName = "";
+      try { onlyName = String(doc.artboards[0].name || ""); } catch (ignoreOnly) {}
+      var blank = false;
+      try { blank = doc.pageItems.length === 0; } catch (ignoreBlank) {}
+      if (blank && /^Artboard\s*\d+$/i.test(onlyName)) {
+        reuseDefault = true;
+        var r0 = doc.artboards[0].artboardRect;
+        gridLeft = r0[0];
+        gridTop = r0[1];
+      }
+    }
+    if (gridLeft === null) {
+      gridLeft = maxRight === null ? 0 : maxRight + gap;
+      gridTop = maxTop === null ? height : maxTop;
+    }
+
+    var guideLayer = ensureLayer(doc, GUIDES_LAYER_NAME);
+    var advanceLayer = ensureLayer(doc, ADVANCE_LAYER_NAME);
+    var glyphLayer = ensureLayer(doc, GLYPH_LAYER_NAME);
+
+    // refreshGuides: redraw the metric guides (ascender / descender / x-height / cap height) of
+    // artboards that already exist, e.g. after the user changed those heights. Outlines, the
+    // origin and advance guides are never touched.
+    var refresh = payload.refreshGuides === true;
+    var refreshNames = {};
+    if (refresh) {
+      for (var rg = 0; rg < glyphs.length; rg++) {
+        if (glyphs[rg] && typeof glyphs[rg].name === "string") refreshNames[glyphs[rg].name] = true;
+      }
+      guideLayer.locked = false;
+      for (var gi = guideLayer.pathItems.length - 1; gi >= 0; gi--) {
+        var gItem = guideLayer.pathItems[gi];
+        var gName = "";
+        try { gName = String(gItem.name || ""); } catch (ignoreGName) {}
+        var bar = gName.indexOf("|");
+        if (bar < 0) continue;
+        var kindName = gName.substring(0, bar);
+        if (kindName !== "ascender" && kindName !== "descender" && kindName !== "xheight" && kindName !== "capheight") continue;
+        if (!refreshNames[gName.substring(bar + 1)]) continue;
+        try { gItem.remove(); } catch (ignoreGRemove) {}
+      }
+    }
+
+    var created = [];
+    var skipped = [];
+    var refreshed = [];
+    var slot = ours;
+    var reuseConsumed = false;
+    for (var g = 0; g < glyphs.length; g++) {
+      var glyph = glyphs[g];
+      var name = glyph && typeof glyph.name === "string" ? glyph.name : "";
+      if (!name || name.length > 200) {
+        pushWarningLocal(warnings, "Glyph #" + (g + 1) + " has no valid name; skipped.");
+        continue;
+      }
+      var existingIndex = findArtboardIndex(doc, name);
+      if (existingIndex >= 0) {
+        skipped.push(name);
+        // redraw: replace the artwork of an existing artboard with the stored outline.
+        if (payload.redraw === true) {
+          var dr = doc.artboards[existingIndex].artboardRect;
+          clearArtboardArt(doc, dr);
+          if (typeof glyph.advanceWidth === "number" && isFinite(glyph.advanceWidth)) {
+            for (var av = advanceLayer.pathItems.length - 1; av >= 0; av--) {
+              if (String(advanceLayer.pathItems[av].name) === "advance|" + name) advanceLayer.pathItems[av].remove();
+            }
+            var advanceX = dr[0] + originOffset + glyph.advanceWidth * unitScale;
+            createGuide(advanceLayer, "advance|" + name, [advanceX, dr[1]], [advanceX, dr[3]]);
+          }
+          drawGlyphOutlines(glyphLayer, glyph, dr[0] + originOffset, dr[3] + baselineOffset, unitScale, warnings);
+          refreshed.push(name);
+        }
+        if (refresh) {
+          var er = doc.artboards[existingIndex].artboardRect;
+          var eBaseline = er[3] + baselineOffset;
+          var eKinds = [
+            { kind: "ascender", y: eBaseline + ascender * unitScale },
+            { kind: "descender", y: eBaseline + descender * unitScale },
+            { kind: "xheight", y: eBaseline + xHeight * unitScale },
+            { kind: "capheight", y: eBaseline + capHeight * unitScale }
+          ];
+          for (var ek = 0; ek < eKinds.length; ek++) {
+            createGuide(guideLayer, eKinds[ek].kind + "|" + name, [er[0], eKinds[ek].y], [er[2], eKinds[ek].y]);
+          }
+          refreshed.push(name);
+        }
+        continue;
+      }
+      // A redraw never adds artboards.
+      if (payload.redraw === true) continue;
+      var col = slot % columns;
+      var row = Math.floor(slot / columns);
+      var left = gridLeft + col * (width + gap);
+      var top = gridTop - row * (height + gap);
+      var rect = [left, top, left + width, top - height];
+      var board;
+      if (reuseDefault && !reuseConsumed) {
+        board = doc.artboards[0];
+        board.artboardRect = rect;
+        reuseConsumed = true;
+      } else {
+        board = doc.artboards.add(rect);
+      }
+      try { board.name = name; } catch (ignoreBoardName) {}
+      slot++;
+
+      var originX = left + originOffset;
+      var baselineY = top - height + baselineOffset;
+      var advance = typeof glyph.advanceWidth === "number" && isFinite(glyph.advanceWidth) ? glyph.advanceWidth : defaultAdvance;
+      var h = [
+        { kind: "baseline", y: baselineY },
+        { kind: "ascender", y: baselineY + ascender * unitScale },
+        { kind: "descender", y: baselineY + descender * unitScale },
+        { kind: "xheight", y: baselineY + xHeight * unitScale },
+        { kind: "capheight", y: baselineY + capHeight * unitScale }
+      ];
+      for (var k = 0; k < h.length; k++) {
+        createGuide(guideLayer, h[k].kind + "|" + name, [left, h[k].y], [left + width, h[k].y]);
+      }
+      createGuide(guideLayer, "origin|" + name, [originX, top], [originX, top - height]);
+      createGuide(advanceLayer, "advance|" + name, [originX + advance * unitScale, top], [originX + advance * unitScale, top - height]);
+      drawGlyphOutlines(glyphLayer, glyph, originX, baselineY, unitScale, warnings);
+      created.push(name);
+    }
+    guideLayer.locked = true;
+    advanceLayer.locked = false;
+    glyphLayer.locked = false;
+    try { doc.activeLayer = glyphLayer; } catch (ignoreActive) {}
+    return { created: created, skipped: skipped, refreshed: refreshed, artboardCount: doc.artboards.length };
+  }
+
+  function pushWarningLocal(list, message) {
+    if (list.length < 200) list.push(message);
+  }
+
   function okResponse(action, data, docInfo, warnings) {
     return { ok: true, action: action, document: docInfo, data: data, warnings: warnings || [] };
   }
@@ -702,7 +955,7 @@
       return errorResponse("", "INVALID_REQUEST", "Unsupported protocol or malformed request.");
     }
     var action = String(req.action || "drawGlyph");
-    if (action !== "drawGlyph" && action !== "highlightMismatch" && action !== "drawDemoArtboard") {
+    if (action !== "drawGlyph" && action !== "highlightMismatch" && action !== "drawDemoArtboard" && action !== "createGlyphArtboards") {
       return errorResponse(action, "UNKNOWN_ACTION", 'Unknown draw bridge action "' + action + '".', null);
     }
     var doc = app.documents.length > 0 ? app.activeDocument : null;
@@ -725,6 +978,17 @@
       } catch (errHighlight) {
         var highlightMessage = errHighlight && errHighlight.message ? String(errHighlight.message) : String(errHighlight);
         return errorResponse(action, "DRAW_FAILED", highlightMessage, docInfo);
+      }
+    }
+    if (action === "createGlyphArtboards") {
+      try {
+        var boardData = withDocumentCoordinates(function () {
+          return createGlyphArtboards(doc, payload, warnings);
+        });
+        return okResponse(action, boardData, docInfo, warnings);
+      } catch (errBoards) {
+        var boardsMessage = errBoards && errBoards.message ? String(errBoards.message) : String(errBoards);
+        return errorResponse(action, "DRAW_FAILED", boardsMessage, docInfo);
       }
     }
     if (action === "drawDemoArtboard") {

@@ -1,3 +1,4 @@
+import { getPresetByGlyphName, UNICODE_CATEGORIES } from '../data/unicode-presets';
 import { useMemo, useState } from 'react';
 import {
   AXIS_PRESETS,
@@ -30,12 +31,20 @@ export interface MastersManagerProps {
   onInstancesChange(instances: DesignInstance[]): void;
   onSwitchMaster(name: string): void;
   onCloneMaster(name: string, styleName: string, location: Record<string, number>): void;
+  /** Renames the selected master. */
+  onRenameMaster(name: string): void;
+  /** Shows the glyph in the drawing tab, in the given master. */
+  onGoToGlyph(glyphName: string, master: string): void;
+  /** Copies the glyph into the masters that lack it. */
+  onCloneGlyph(glyphName: string): void;
   onRemoveMaster(name: string): void;
   onUpdateMasterLocation(name: string, location: Record<string, number>): void;
   onAutoFix(glyphName?: string): void;
   onDecomposeAll(glyphName: string): void;
   onPromoteLines(glyphName: string): void;
   onHarmonizeGroups(): void;
+  /** Reads the project folder again and re-runs the check; absent until the project is saved. */
+  onRecheck?(): void;
   onHighlightInAi?(glyphName: string): void;
   onUndo(): void;
   onRedo(): void;
@@ -102,11 +111,15 @@ export function MastersManager({
   onSwitchMaster,
   onCloneMaster,
   onRemoveMaster,
+  onRenameMaster,
+  onGoToGlyph,
+  onCloneGlyph,
   onUpdateMasterLocation,
   onAutoFix,
   onDecomposeAll,
   onPromoteLines,
   onHarmonizeGroups,
+  onRecheck,
   onHighlightInAi,
   onUndo,
   onRedo,
@@ -124,6 +137,8 @@ export function MastersManager({
   const [cloneName, setCloneName] = useState('');
   const [cloneLocation, setCloneLocation] = useState<Record<string, number>>({});
   const [showAllGlyphs, setShowAllGlyphs] = useState(false);
+  // null = the field shows the current name.
+  const [renameText, setRenameText] = useState<string | null>(null);
 
   const cloneDefaultLocation = useMemo(() => {
     if (!active) return defaultLocation(axes);
@@ -414,7 +429,10 @@ export function MastersManager({
               >
                 <button
                   type="button"
-                  onClick={() => onSwitchMaster(master.name)}
+                  onClick={() => {
+                    setRenameText(null);
+                    onSwitchMaster(master.name);
+                  }}
                   className="master-chip-main"
                   title={formatLocation(master.location, axes)}
                 >
@@ -461,6 +479,30 @@ export function MastersManager({
               </label>
             ))}
           </div>
+        )}
+        {active && (
+          <form
+            className="mm-master-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (renameText !== null) onRenameMaster(renameText);
+              setRenameText(null);
+            }}
+          >
+            <label className="field">
+              <span className="field-label">Tên master đang chọn</span>
+              <input
+                value={renameText ?? (active.styleName || active.name)}
+                onChange={(e) => setRenameText(e.target.value)}
+                disabled={busy}
+                spellCheck={false}
+                className="sc-input"
+              />
+            </label>
+            <button type="submit" className="btn" disabled={busy || renameText === null}>
+              Đổi tên
+            </button>
+          </form>
         )}
         <hr className="mm-divider" />
         <div className="mm-master-row">
@@ -590,6 +632,9 @@ export function MastersManager({
             >
               Đồng bộ nhóm
             </button>
+            <button type="button" onClick={onRecheck} disabled={busy || !onRecheck} className="btn btn-sm">
+              Kiểm tra lại
+            </button>
             <button
               type="button"
               onClick={onUndo}
@@ -633,9 +678,17 @@ export function MastersManager({
           {compatibility && glyphRows.length === 0 && (
             <p className="mm-note text-green" style={{ color: 'var(--green-text)' }}>Không có glyph không tương thích.</p>
           )}
-          {glyphRows.map((entry) => (
+          {glyphRows.map((entry) => {
+            const lacking = masters.filter((master) => !master.glyphs[entry.glyphName]);
+            const category = getPresetByGlyphName(entry.glyphName)?.category ?? 'custom';
+            const categoryLabel = UNICODE_CATEGORIES.find((item) => item.id === category)?.label ?? category;
+            return (
             <div key={entry.glyphName} className="compat-row">
               <span className="compat-row-name">{entry.glyphName}</span>
+              <span className="compat-row-where">
+                Mục {categoryLabel}
+                {lacking.length > 0 && ` · thiếu ở ${lacking.map((master) => master.styleName || master.name).join(', ')}`}
+              </span>
               {entry.compatible ? (
                 <span className="badge badge-green">✓ tương thích</span>
               ) : (
@@ -651,6 +704,25 @@ export function MastersManager({
               )}
               {!entry.compatible && (
                 <span className="compat-row-actions">
+                  <button
+                    type="button"
+                    onClick={() => onGoToGlyph(entry.glyphName, lacking[0]?.name ?? activeMaster)}
+                    disabled={busy}
+                    className="btn btn-sm"
+                  >
+                    Đi tới chữ
+                  </button>
+                  {lacking.length > 0 && lacking.length < masters.length && (
+                    <button
+                      type="button"
+                      onClick={() => onCloneGlyph(entry.glyphName)}
+                      disabled={busy}
+                      className="btn btn-primary btn-sm"
+                      title="Chép nét từ master đã có sang master còn thiếu để sửa tiếp"
+                    >
+                      Chép sang {lacking.map((master) => master.styleName || master.name).join(', ')}
+                    </button>
+                  )}
                   {entry.fixable.autoFix && (
                     <button
                       type="button"
@@ -695,7 +767,8 @@ export function MastersManager({
                 </span>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </section>

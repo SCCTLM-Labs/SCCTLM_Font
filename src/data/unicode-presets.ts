@@ -11,6 +11,7 @@ export type UnicodeCategoryId =
   | 'vietnamese'
   | 'dau'
   | 'digits-punctuation'
+  | 'symbols'
   | 'custom';
 
 export interface UnicodeCategory {
@@ -23,6 +24,7 @@ export const UNICODE_CATEGORIES: readonly UnicodeCategory[] = [
   { id: 'vietnamese', label: 'Tiếng Việt (134)' },
   { id: 'dau', label: 'Bộ Dấu' },
   { id: 'digits-punctuation', label: 'Số & Dấu câu' },
+  { id: 'symbols', label: 'Ký hiệu' },
   { id: 'custom', label: 'Unicode tùy chỉnh' },
 ];
 
@@ -171,6 +173,31 @@ export const DIGITS_PUNCTUATION_PRESETS: readonly UnicodePresetEntry[] = [
   { glyphName: 'bar', char: '|', codepoints: [0x007C], category: 'digits-punctuation' },
   { glyphName: 'braceright', char: '}', codepoints: [0x007D], category: 'digits-punctuation' },
   { glyphName: 'asciitilde', char: '~', codepoints: [0x007E], category: 'digits-punctuation' },
+];
+
+export const SYMBOL_PRESETS: readonly UnicodePresetEntry[] = [
+  { glyphName: 'quoteleft', char: '‘', codepoints: [0x2018], category: 'symbols' },
+  { glyphName: 'quoteright', char: '’', codepoints: [0x2019], category: 'symbols' },
+  { glyphName: 'quotedblleft', char: '“', codepoints: [0x201C], category: 'symbols' },
+  { glyphName: 'quotedblright', char: '”', codepoints: [0x201D], category: 'symbols' },
+  { glyphName: 'endash', char: '–', codepoints: [0x2013], category: 'symbols' },
+  { glyphName: 'emdash', char: '—', codepoints: [0x2014], category: 'symbols' },
+  { glyphName: 'ellipsis', char: '…', codepoints: [0x2026], category: 'symbols' },
+  { glyphName: 'copyright', char: '©', codepoints: [0x00A9], category: 'symbols' },
+  { glyphName: 'registered', char: '®', codepoints: [0x00AE], category: 'symbols' },
+  { glyphName: 'trademark', char: '™', codepoints: [0x2122], category: 'symbols' },
+  { glyphName: 'Euro', char: '€', codepoints: [0x20AC], category: 'symbols' },
+  { glyphName: 'sterling', char: '£', codepoints: [0x00A3], category: 'symbols' },
+  { glyphName: 'yen', char: '¥', codepoints: [0x00A5], category: 'symbols' },
+  { glyphName: 'dong', char: '₫', codepoints: [0x20AB], category: 'symbols' },
+  { glyphName: 'degree', char: '°', codepoints: [0x00B0], category: 'symbols' },
+  { glyphName: 'plusminus', char: '±', codepoints: [0x00B1], category: 'symbols' },
+  { glyphName: 'multiply', char: '×', codepoints: [0x00D7], category: 'symbols' },
+  { glyphName: 'divide', char: '÷', codepoints: [0x00F7], category: 'symbols' },
+  { glyphName: 'bullet', char: '•', codepoints: [0x2022], category: 'symbols' },
+  { glyphName: 'guillemetleft', char: '«', codepoints: [0x00AB], category: 'symbols' },
+  { glyphName: 'guillemetright', char: '»', codepoints: [0x00BB], category: 'symbols' },
+  { glyphName: 'perthousand', char: '‰', codepoints: [0x2030], category: 'symbols' },
 ];
 
 export const COMBINING_MARK_SPECS: readonly CombiningMarkSpec[] = [
@@ -495,6 +522,7 @@ export const ALL_UNICODE_PRESETS: readonly UnicodePresetEntry[] = [
   ...VIETNAMESE_PRESETS,
   ...COMBINING_MARK_PRESETS,
   ...DIGITS_PUNCTUATION_PRESETS,
+  ...SYMBOL_PRESETS,
   ...CUSTOM_UNICODE_PRESETS,
 ];
 
@@ -525,6 +553,8 @@ export function getUnicodePresetsForCategory(category: UnicodeCategoryId): reado
       return COMBINING_MARK_PRESETS;
     case 'digits-punctuation':
       return DIGITS_PUNCTUATION_PRESETS;
+    case 'symbols':
+      return SYMBOL_PRESETS;
     case 'custom':
       return CUSTOM_UNICODE_PRESETS;
   }

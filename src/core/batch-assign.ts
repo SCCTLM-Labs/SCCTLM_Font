@@ -3,7 +3,13 @@
 // Geometry arrives from host/bridge.jsx through a temp JSON response file, so large
 // 134-glyph selections never pass through CEP evalScript string transport.
 
-import { findPresetByChar, glyphNameForChar, isCombiningMarkChar, type UnicodePresetEntry } from '../data/unicode-presets';
+import {
+  findPresetByChar,
+  getPresetByGlyphName,
+  glyphNameForChar,
+  isCombiningMarkChar,
+  type UnicodePresetEntry,
+} from '../data/unicode-presets';
 import { transformGlyphUnit, type GuideMetrics } from './coord-transform';
 import { withDefaultAnchors } from './diacritic-composer';
 import type { AiGlyphUnit, UfoGlyph } from './types';
@@ -45,6 +51,8 @@ export interface DirectGlyphOptions {
   zeroWidth?: boolean;
   /** Auto-place default anchors when the imported glyph has none (default true). */
   autoAnchors?: boolean;
+  /** Per-unit metrics override (used by auto-fit to scale artwork into the guide frame). */
+  resolveMetrics?: (unit: AiGlyphUnit) => GuideMetrics;
 }
 
 export interface BatchBuildResult extends BatchMapResult {
@@ -114,6 +122,20 @@ export function sortSelectionUnits(units: readonly AiGlyphUnit[]): AiGlyphUnit[]
 
   if (valid.length === 0) return [...invalid];
 
+  const rows = layoutRows(valid);
+  const sorted: AiGlyphUnit[] = [];
+  for (const row of rows) {
+    row.items.sort((a, b) => {
+      if (a.bounds.minX !== b.bounds.minX) return a.bounds.minX - b.bounds.minX;
+      if (a.bounds.centerY !== b.bounds.centerY) return b.bounds.centerY - a.bounds.centerY;
+      return a.originalIndex - b.originalIndex;
+    });
+    for (const item of row.items) sorted.push(item.unit);
+  }
+  return [...sorted, ...invalid];
+}
+
+function layoutRows(valid: IndexedUnit[]): Row[] {
   const heights = valid.map((item) => item.bounds.height).sort((a, b) => a - b);
   const medianHeight = heights[Math.floor(heights.length / 2)] || 1;
   const tolerance = Math.max(1, medianHeight * 0.5);
@@ -155,16 +177,112 @@ export function sortSelectionUnits(units: readonly AiGlyphUnit[]): AiGlyphUnit[]
   }
 
   rows.sort((a, b) => b.centerY - a.centerY);
-  const sorted: AiGlyphUnit[] = [];
-  for (const row of rows) {
-    row.items.sort((a, b) => {
-      if (a.bounds.minX !== b.bounds.minX) return a.bounds.minX - b.bounds.minX;
-      if (a.bounds.centerY !== b.bounds.centerY) return b.bounds.centerY - a.bounds.centerY;
-      return a.originalIndex - b.originalIndex;
-    });
-    for (const item of row.items) sorted.push(item.unit);
+  return rows;
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted.length === 0 ? 0 : sorted[Math.floor(sorted.length / 2)];
+}
+
+/**
+ * Reads the Unicode code point from an Illustrator object name: `uni1EA0`, `u1F600`,
+ * a single character (`A`), or a known preset glyph name (`Aacute`). Returns null if unknown.
+ */
+export function codepointFromObjectName(rawName: string | undefined): number | null {
+  const name = (rawName ?? '').trim();
+  if (!name) return null;
+  const uni = /^uni([0-9A-Fa-f]{4})$/.exec(name) ?? /^u([0-9A-Fa-f]{4,6})$/.exec(name);
+  if (uni) return parseInt(uni[1], 16);
+  const chars = Array.from(name);
+  if (chars.length === 1) return chars[0].codePointAt(0)!;
+  const preset = getPresetByGlyphName(name);
+  if (preset && preset.codepoints.length > 0) return preset.codepoints[0];
+  return null;
+}
+
+export interface NamedBuildResult {
+  glyphs: UfoGlyph[];
+  warnings: string[];
+  skipped: string[];
+  /** Font units per Illustrator point that was applied (0 when none). */
+  scale: number;
+}
+
+/**
+ * Builds direct glyphs for every selected unit using the Illustrator object NAME to decide the
+ * character (e.g. `uni1EF4`). Artwork is placed using the guide frame from `metrics`, scaled so
+ * that capital letters reach cap height, with the baseline taken per row (median bottom edge).
+ */
+export function buildDirectGlyphsFromNames(
+  units: readonly AiGlyphUnit[],
+  metrics: GuideMetrics,
+  options: DirectGlyphOptions = {},
+): NamedBuildResult {
+  const warnings: string[] = [];
+  const skipped: string[] = [];
+  const indexed: IndexedUnit[] = [];
+  units.forEach((unit, originalIndex) => {
+    const bounds = computeUnitBounds(unit);
+    if (bounds) indexed.push({ unit, originalIndex, bounds });
+  });
+  if (indexed.length === 0) return { glyphs: [], warnings: ['Không có nét nào để nhập.'], skipped, scale: 0 };
+
+  const codeOf = new Map<AiGlyphUnit, number>();
+  for (const item of indexed) {
+    const cp = codepointFromObjectName(item.unit.name);
+    if (cp === null) skipped.push(item.unit.name || '(không tên)');
+    else codeOf.set(item.unit, cp);
   }
-  return [...sorted, ...invalid];
+
+  const upm = metrics.unitsPerEm;
+  const capTarget = metrics.capHeight && metrics.capHeight > 0 ? metrics.capHeight : upm * 0.7;
+  const xTarget = metrics.xHeight && metrics.xHeight > 0 ? metrics.xHeight : upm * 0.5;
+  const capHeights = indexed.filter((i) => { const c = codeOf.get(i.unit); return c !== undefined && c >= 0x41 && c <= 0x5a; }).map((i) => i.bounds.height);
+  const lowerHeights = indexed.filter((i) => { const c = codeOf.get(i.unit); return c !== undefined && 'acemnorsuvwxz'.includes(String.fromCharCode(c)); }).map((i) => i.bounds.height);
+  let scale: number;
+  if (capHeights.length > 0) scale = capTarget / median(capHeights);
+  else if (lowerHeights.length > 0) scale = xTarget / median(lowerHeights);
+  else scale = capTarget / median(indexed.map((i) => i.bounds.height));
+  if (!Number.isFinite(scale) || scale <= 0) scale = metrics.scale;
+
+  const rowBaseline = new Map<AiGlyphUnit, number>();
+  for (const row of layoutRows(indexed)) {
+    const baseline = median(row.items.map((i) => i.bounds.minY));
+    for (const item of row.items) rowBaseline.set(item.unit, baseline);
+  }
+
+  const lsb = upm * 0.05;
+  const resolveMetrics = (unit: AiGlyphUnit): GuideMetrics => {
+    const box = computeUnitBounds(unit);
+    return {
+      ...metrics,
+      scale,
+      aiEmSize: upm / scale,
+      baselineY: rowBaseline.get(unit) ?? box?.minY ?? metrics.baselineY,
+      originX: (box?.minX ?? 0) - lsb / scale,
+      advanceWidth: null,
+    };
+  };
+
+  const glyphs: UfoGlyph[] = [];
+  const seen = new Set<string>();
+  for (const item of indexed) {
+    const cp = codeOf.get(item.unit);
+    if (cp === undefined) continue;
+    const built = buildDirectGlyphFromUnit(item.unit, String.fromCodePoint(cp), metrics, {
+      ...options,
+      resolveMetrics,
+    });
+    if (seen.has(built.glyph.name)) {
+      warnings.push(`Trùng glyph "${built.glyph.name}" (${item.unit.name}); giữ cái đầu tiên.`);
+      continue;
+    }
+    seen.add(built.glyph.name);
+    for (const w of built.warnings) warnings.push(w);
+    glyphs.push(built.glyph);
+  }
+  return { glyphs, warnings: [...new Set(warnings)], skipped, scale };
 }
 
 /** Splits a typed sequence into Unicode scalar characters, ignoring line breaks and tabs. */
@@ -231,7 +349,7 @@ function buildGlyphFromUnit(
   metadata: { glyphName: string; unicode?: number; zeroWidth: boolean },
   options: DirectGlyphOptions,
 ): { glyph: UfoGlyph; warnings: string[] } {
-  const result = transformGlyphUnit(unit, metrics);
+  const result = transformGlyphUnit(unit, options.resolveMetrics ? options.resolveMetrics(unit) : metrics);
   const glyph: UfoGlyph = {
     name: metadata.glyphName,
     advanceWidth: metadata.zeroWidth ? 0 : result.advanceWidth,

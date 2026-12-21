@@ -232,8 +232,8 @@ describe('demo artboard specimen layout builder', () => {
     expect(defaults.warnings.some((warning) => /missing glyph/i.test(warning))).toBe(true);
   });
 
-  it('renders the bundled SCCTLM_TayViet_Demo fixture with zero missing glyphs under point budget', async () => {
-    const demoDir = path.resolve(__dirname, '..', 'fixtures', 'SCCTLM_TayViet_Demo.scctlm');
+  it('renders the bundled SCCTLM_Demo fixture with zero missing glyphs under point budget', async () => {
+    const demoDir = path.resolve(__dirname, '..', 'fixtures', 'SCCTLM_Demo.scctlm');
     const rawFs: RawFs = {
       readFile: (p) => fs.promises.readFile(p, 'utf-8'),
       writeFile: (p, d) => fs.promises.writeFile(p, d, 'utf-8'),
@@ -269,7 +269,7 @@ describe('demo artboard specimen layout builder', () => {
       fontInfo: doc.info,
     });
 
-    expect(doc.info.familyName).toBe('SCCTLM TayViet Demo');
+    expect(doc.info.familyName).toBe('SCCTLM Demo');
     expect(layout.stats.glyphCount).toBeGreaterThanOrEqual(234);
     expect(layout.stats.missingGlyphCount).toBe(0);
     expect(layout.stats.pointCount).toBeLessThan(DEMO_MAX_POINTS);

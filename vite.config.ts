@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import pkg from './package.json';
 
 // CEP loads the panel from file:// where <script type="module"> fails CORS and
 // module preload polyfills are blocked. Strip type="module"/crossorigin from the
@@ -36,9 +37,9 @@ function copyCepAssets(): Plugin {
         cpSync(from, resolve(dist, dir), { recursive: true });
       }
       // Bundle the generated Vietnamese handwritten demo font project for the "Nạp Font Demo" button.
-      const demoFont = resolve(root, 'fixtures', 'SCCTLM_TayViet_Demo.scctlm');
+      const demoFont = resolve(root, 'fixtures', 'SCCTLM_Demo.scctlm');
       if (existsSync(demoFont)) {
-        cpSync(demoFont, resolve(dist, 'fixtures', 'SCCTLM_TayViet_Demo.scctlm'), { recursive: true });
+        cpSync(demoFont, resolve(dist, 'fixtures', 'SCCTLM_Demo.scctlm'), { recursive: true });
       }
     },
   };
@@ -46,6 +47,10 @@ function copyCepAssets(): Plugin {
 
 export default defineConfig({
   base: './',
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __UPDATE_REPO__: JSON.stringify(pkg.updateRepo),
+  },
   plugins: [react(), tailwindcss(), cepClassicScript(), copyCepAssets()],
   build: {
     outDir: 'dist',

@@ -325,7 +325,8 @@ export function generateVietnameseGlyphs(
 
   for (const entry of VIETNAMESE_PRESETS) {
     const existing = map.get(entry.glyphName);
-    if (existing && isDirectGlyph(existing) && !options.overwriteDirect) {
+    // Own contours (direct, or accent + linked base) are hand-drawn work: keep them.
+    if (existing && existing.contours?.length && !options.overwriteDirect) {
       preservedDirect.push(entry.glyphName);
       continue;
     }
@@ -381,7 +382,7 @@ export function updateGlyphComponentDelta(
 
   // Prefer a full anchor recomposition so base anchor moves cascade correctly.
   const preset = getVietnamesePreset(glyph.name);
-  if (preset && isComposedGlyph(glyph)) {
+  if (preset && isComposedGlyph(glyph) && !glyph.contours?.length) {
     const recomposed = composeVietnameseGlyph(preset, glyphs, updated);
     if (recomposed.glyph) return recomposed.glyph;
   }

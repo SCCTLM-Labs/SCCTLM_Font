@@ -21,3 +21,6 @@ bin/
 fixtures/
 *.otf
 *.ttf
+
+# Zipped builds for GitHub releases
+release/
