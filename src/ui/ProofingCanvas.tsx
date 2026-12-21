@@ -668,13 +668,10 @@ export function ProofingCanvas({
           if (!dragRef.current) setCursor('default');
         }}
       />
-      {!canEdit && editMaster && (
-        <div className="proofing-hint" role="status">
-          Đang xem bản nội suy nên không chỉnh được. Đưa thanh trượt về master {editMaster.name} để chỉnh kern.
-        </div>
-      )}
-      <div className="proofing-hint">
-        Bấm glyph hoặc khe · Alt+←/→ ±10 · Shift+Alt+←/→ ±1 · {shortcutLabel('Z/Y')}
+      <div className="proofing-hint" role="status">
+        {!canEdit && editMaster
+          ? `Đang xem bản nội suy, không chỉnh được. Đưa thanh trượt về master ${editMaster.name}.`
+          : `Bấm glyph hoặc khe · Alt+←/→ ±10 · Shift+Alt+←/→ ±1 · ${shortcutLabel('Z/Y')}`}
       </div>
     </div>
   );

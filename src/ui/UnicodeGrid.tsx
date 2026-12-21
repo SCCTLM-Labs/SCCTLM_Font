@@ -577,8 +577,10 @@ export function UnicodeGrid({
                   <path d={previews[selectedEntry.glyphName]!.d} fillRule="evenodd" />
                 </g>
               </svg>
+            ) : selectedEntry ? (
+              <span style={{ fontSize: previewSize * 0.6 }}>{displayChar(selectedEntry)}</span>
             ) : (
-              <span style={{ fontSize: previewSize * 0.6 }}>{selectedEntry ? displayChar(selectedEntry) : '—'}</span>
+              <span>Chọn một chữ để xem</span>
             )}
           </div>
           <SizeBar label="Cỡ xem" storageKey="scctlm.preview" min={100} max={420} value={previewSize} target={previewRef} onChange={setPreviewSize} />

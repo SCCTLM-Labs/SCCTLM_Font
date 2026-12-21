@@ -39,9 +39,9 @@
 ### Tình trạng kiểm thử
 Bản này đã qua kiểm tra kiểu, 207 bài test tự động và build.
 
-**Đã thử trong Illustrator trên Windows** (trên bản sao dự án): mở dự án, Auto-Fix, Chép sang master thiếu, xuất Variable Font, Đọc file, nhấn đúp mở artboard, tự đồng bộ khi lưu, Delete (đến bước xác nhận), Ctrl+R, mở các tab.
+**Đã thử trong Illustrator trên Windows** (trên bản sao dự án): tạo font mới, mở dự án, đổi tên master, Auto-Fix và nút Tự sửa, Chép sang master thiếu, xuất Variable Font, Đọc file, nhấn đúp mở artboard, tự đồng bộ khi lưu, xóa chữ, Ctrl+R, khóa chỉnh kern trên bản nội suy, mở các tab.
 
-**Chưa thử trong Illustrator:** đổi tên master, đổi tên file kèm master, tạo font mới, nút cập nhật khi có bản phát hành, và hai sửa đổi mới nhất ở tab Kern và nút Tự sửa. **Chưa thử trên macOS.**
+**Chưa thử:** nút cập nhật khi có bản phát hành, và toàn bộ trên macOS.
 
 ## Phần 2. Cài đặt
 
