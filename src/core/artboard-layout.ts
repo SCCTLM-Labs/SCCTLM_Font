@@ -4,6 +4,7 @@
 // A 400 x 500 pt artboard therefore spans 2000 x 2500 units (1000 UPM, em box = 200 pt).
 // The host creates artboards with exactly this geometry; the panel reads them back with it.
 
+import { withoutRedundantPoints } from './redundant-points';
 import type { AiGlyphUnit, FontContour, UfoGlyph } from './types';
 import { transformGlyphUnit, type GuideMetrics } from './coord-transform';
 
@@ -89,7 +90,10 @@ function samePointSet(a: FontContour, b: FontContour): boolean {
  * True when two outlines have the same points (within 1 unit); used to keep untouched glyphs.
  * Contour order and start point are ignored: Illustrator returns paths in its own stacking order.
  */
-export function sameOutline(a: readonly FontContour[], b: readonly FontContour[]): boolean {
+export function sameOutline(first: readonly FontContour[], second: readonly FontContour[]): boolean {
+  // Points in the middle of a straight edge (which Auto-Fix may remove) do not change the shape.
+  const a = first.map(withoutRedundantPoints);
+  const b = second.map(withoutRedundantPoints);
   if (a.length !== b.length) return false;
   const used = new Array<boolean>(b.length).fill(false);
   return a.every((contour) => {

@@ -14,6 +14,7 @@
 // The Auto-Fixer captures a full pre-flight snapshot before every mutation so
 // Undo/Redo restores both in-memory state and persisted .glif / groups.plist.
 
+import { balancePoints } from './redundant-points';
 import { decomposeGlyph } from './diacritic-composer';
 import type { GroupsMap } from './glyph-layout';
 import type { FontContour, FontPoint, GlifPointType, UfoGlyph } from './types';
@@ -793,6 +794,8 @@ function analyzeGlyph(glyphName: string, masterGlyphs: Array<{ name: string; gly
       let contourOrderMismatch = false;
       let windingMismatch = false;
       let pointCountMismatch = false;
+      // Stays true while every extra point is one Auto-Fix can drop without changing the shape.
+      let onlyStrayPoints = true;
       let segmentTypeMismatch = false;
       let startPointMismatch = false;
 
@@ -827,7 +830,11 @@ function analyzeGlyph(glyphName: string, masterGlyphs: Array<{ name: string; gly
             windingMismatch = true;
           }
           const pair = analyzeMatchedContourPair(refInfo.parsed, targetInfo.parsed);
-          if (pair.pointCount) pointCountMismatch = true;
+          if (pair.pointCount) {
+            pointCountMismatch = true;
+            const [first, other] = balancePoints(refContours[refIndex], targetContours[targetIndex]);
+            if (first.points.length !== other.points.length) onlyStrayPoints = false;
+          }
           if (pair.segmentType) segmentTypeMismatch = true;
           if (pair.startPoint) startPointMismatch = true;
           if (pair.promoteLines) promoteLines = true;
@@ -845,7 +852,11 @@ function analyzeGlyph(glyphName: string, masterGlyphs: Array<{ name: string; gly
         );
       }
       if (pointCountMismatch) {
-        addIssue('pointCount', `Point count per contour differs across masters for glyph "${glyphName}".`, promoteLines ? 'promoteLines' : 'manual');
+        addIssue(
+          'pointCount',
+          `Point count per contour differs across masters for glyph "${glyphName}".`,
+          onlyStrayPoints ? 'auto' : promoteLines ? 'promoteLines' : 'manual',
+        );
       }
       if (segmentTypeMismatch) {
         addIssue('segmentType', `Segment types (line vs curve) differ across masters for glyph "${glyphName}".`, promoteLines ? 'promoteLines' : 'manual');
@@ -1062,6 +1073,18 @@ function fixGlyphAcrossMasters(
     const glyph = masters[m].glyphs[glyphName]!;
     normalized.push(normalizeContourWinding(glyph.contours ?? []));
   }
+
+  // Drop stray points on straight edges where only one master has them.
+  for (let m = 1; m < normalized.length; m++) {
+    const mapping = matchContourOrder(normalized[0].infos, normalized[m].infos);
+    if (!mapping) return false;
+    mapping.forEach((target, slot) => {
+      const [first, other] = balancePoints(normalized[0].contours[slot], normalized[m].contours[target]);
+      normalized[0].contours[slot] = first;
+      normalized[m].contours[target] = other;
+    });
+  }
+  for (const item of normalized) item.infos = analyzeContours(item.contours);
 
   // 2) Use the first master's containment hierarchy as the ordering template.
   const baseIndex = 0;

@@ -2651,6 +2651,7 @@ export function App() {
               kerning={kerningState.kerning}
               groups={kerningState.groups}
               variable={variableConfig}
+              editMaster={variableConfig.masters.find((master) => master.name === activeMasterName)}
               text={proofingText}
               unitsPerEm={metrics.unitsPerEm}
               ascender={metrics.ascender ?? undefined}

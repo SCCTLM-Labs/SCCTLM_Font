@@ -37,7 +37,11 @@
 - Cập nhật phần mềm ngay trong tab **Dự án**.
 
 ### Tình trạng kiểm thử
-Bản này đã qua kiểm tra kiểu, 204 bài test tự động và build. Nhiều tính năng mới **chưa được thử đầy đủ trong Illustrator**, đặc biệt: tự đồng bộ, phím tắt, đổi tên file kèm master, Chép sang master thiếu, đổi tên master và nút cập nhật. Chưa thử trên macOS.
+Bản này đã qua kiểm tra kiểu, 207 bài test tự động và build.
+
+**Đã thử trong Illustrator trên Windows** (trên bản sao dự án): mở dự án, Auto-Fix, Chép sang master thiếu, xuất Variable Font, Đọc file, nhấn đúp mở artboard, tự đồng bộ khi lưu, Delete (đến bước xác nhận), Ctrl+R, mở các tab.
+
+**Chưa thử trong Illustrator:** đổi tên master, đổi tên file kèm master, tạo font mới, nút cập nhật khi có bản phát hành, và hai sửa đổi mới nhất ở tab Kern và nút Tự sửa. **Chưa thử trên macOS.**
 
 ## Phần 2. Cài đặt
 
@@ -110,12 +114,12 @@ Chọn nét trong Illustrator, rồi dùng **Gán từ AI** cho một chữ, ho�
 3. Bật **Chỉ kern** nếu không muốn đổi LSB/RSB.
 4. Ctrl+Z, Ctrl+Y để hoàn tác, làm lại.
 
-Lưu ý: khi kéo thanh xem trước Variable sang độ đậm khác, chỉnh kern vẫn ghi vào **master đang chọn**.
+Thanh xem trước Variable tự theo master đang chọn. Khi kéo sang độ đậm khác, khung xem chỉ để xem; đưa thanh về đúng master thì mới kéo chỉnh được.
 
 ### Bước 6. Family và variable font
 1. Vào tab **Master**, tạo master thứ hai (ví dụ Bold) rồi vẽ chữ cho master đó.
 2. Xem **Tương thích điểm**. Mỗi chữ ở các master phải cùng số contour, cùng số điểm và cùng thứ tự.
-3. Chữ thiếu thì dùng **Chép sang…** rồi sửa nét. Chữ lệch điểm thì dùng **Tự sửa** hoặc sửa tay.
+3. Chữ thiếu thì dùng **Chép sang…** rồi sửa nét. Chữ lệch điểm thì bấm **Tự sửa lỗi điểm (Auto-Fix)**: nó sắp lại thứ tự nét, điểm bắt đầu và bỏ điểm thừa nằm trên cạnh thẳng, không làm đổi hình. Lỗi còn lại phải sửa tay.
 4. Bấm **Kiểm tra lại** để đọc lại dự án. Bấm **Lưu** trước đó.
 
 ### Bước 7. Xuất font
@@ -146,4 +150,5 @@ Tab **Dự án** > **Kiểm tra cập nhật** > **Cập nhật lên …**. Nút
 - Extension sao lưu vào thư mục `backups` trong dự án trước các thao tác lớn.
 - Panel không đổi sau khi cập nhật: tắt hẳn Illustrator rồi mở lại.
 - Không xuất được variable font: xem tab **Master**, sửa hết chữ không tương thích.
+- Bảng biến mất khi Illustrator không còn mở tài liệu nào: mở lại từ **Window > Extensions > SCCTLM Font**.
 - Không thấy nút **Mở, Lưu**: kéo bảng extension vào trong màn hình hoặc nới rộng bảng.

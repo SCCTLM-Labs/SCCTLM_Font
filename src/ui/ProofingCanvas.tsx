@@ -29,6 +29,8 @@ export interface ProofingVariableConfig {
 }
 
 export interface ProofingCanvasProps {
+  /** Master that receives edits, with its place on the variable axes. */
+  editMaster?: { name: string; location: Record<string, number> };
   glyphs: Record<string, UfoGlyph>;
   kerning: KerningMap;
   groups: GroupsMap;
@@ -206,6 +208,7 @@ export function ProofingCanvas({
   onUndo,
   onRedo,
   kernOnly,
+  editMaster,
 }: ProofingCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -234,6 +237,14 @@ export function ProofingCanvas({
       return changed ? next : prev;
     });
   }, [variable]);
+
+  // The preview follows the master being edited.
+  const editKey = editMaster ? JSON.stringify(editMaster.location) : '';
+  useEffect(() => {
+    if (!editKey) return;
+    setAnimating(false);
+    setPreviewLocation((prev) => ({ ...prev, ...(JSON.parse(editKey) as Record<string, number>) }));
+  }, [editKey]);
 
   const interpolator = useMemo(() => {
     if (!variable || variable.masters.length < 2 || variable.axes.length === 0) return null;
@@ -268,6 +279,12 @@ export function ProofingCanvas({
       groups: interpolator.interpolateGroups(previewLocation),
     };
   }, [interpolator, previewLocation, glyphs, kerning, groups]);
+  // Between masters the canvas shows an interpolation, which cannot be edited: a change would
+  // silently go into the selected master.
+  const canEdit =
+    !interpolator ||
+    !editMaster ||
+    Object.entries(editMaster.location).every(([tag, value]) => Math.abs((previewLocation[tag] ?? value) - value) < 0.5);
   const activeGlyphs = displayed.glyphs;
   const activeKerning = displayed.kerning;
   const activeGroups = displayed.groups;
@@ -531,6 +548,7 @@ export function ProofingCanvas({
 
     if (hit.kind === 'pair') {
       onSelectPair(hit.hit.left, hit.hit.right);
+      if (!canEdit) return;
       const current = lookupKerning(hit.hit.left, hit.hit.right, activeKerning, activeGroups).value;
       dragRef.current = {
         kind: 'kern',
@@ -548,6 +566,7 @@ export function ProofingCanvas({
     }
 
     if (hit.kind === 'metric') {
+      if (!canEdit) return;
       dragRef.current = {
         kind: 'metric',
         glyphName: hit.glyphName,
@@ -608,7 +627,7 @@ export function ProofingCanvas({
       onRedo();
       return;
     }
-    if (event.altKey && selectedPair && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+    if (event.altKey && canEdit && selectedPair && (key === 'ArrowLeft' || key === 'ArrowRight')) {
       event.preventDefault();
       const step = event.shiftKey ? 1 : 10;
       const delta = key === 'ArrowRight' ? step : -step;
@@ -649,6 +668,11 @@ export function ProofingCanvas({
           if (!dragRef.current) setCursor('default');
         }}
       />
+      {!canEdit && editMaster && (
+        <div className="proofing-hint" role="status">
+          Đang xem bản nội suy nên không chỉnh được. Đưa thanh trượt về master {editMaster.name} để chỉnh kern.
+        </div>
+      )}
       <div className="proofing-hint">
         Bấm glyph hoặc khe · Alt+←/→ ±10 · Shift+Alt+←/→ ±1 · {shortcutLabel('Z/Y')}
       </div>
