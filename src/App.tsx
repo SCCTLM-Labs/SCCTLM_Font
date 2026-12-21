@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { BridgeError, CepClient, extensionBaseDir } from './bridge/cep-client';
 import { createCepFs, getCepNode } from './bridge/node-fs';
 import { claimPanelKeys } from './bridge/key-interest';
+import { createOsActions } from './bridge/os-actions';
 import { glyphWatch } from './bridge/glyph-watch';
 import { lastProject, pickFolder, rememberProject } from './bridge/project-location';
 import {
@@ -1940,7 +1941,7 @@ export function App() {
   // The panel's own shortcuts (Delete and kerning undo/redo are handled where they apply).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
       const key = e.key.toLowerCase();
       if (key !== 's' && key !== 'r') return;
       e.preventDefault();
@@ -2137,13 +2138,11 @@ export function App() {
     { id: 'workspace', label: 'Dự án' },
   ];
 
-  const handleOpenProjectFolder = () => {
-    const childProcess = getCepNode()?.require('child_process') as
-      | { execFile(file: string, args: string[]): void }
-      | undefined;
-    // Explorer only understands backslashes.
-    if (childProcess && projectPath) childProcess.execFile('explorer.exe', [projectPath.split('/').join('\\')]);
-  };
+  const handleOpenProjectFolder = () =>
+    run(async () => {
+      // Explorer on Windows, Finder on macOS.
+      if (projectPath) await createOsActions().openOutputFolder(projectPath);
+    });
 
   const renderTabIcon = (id: typeof activeTab) => {
     switch (id) {

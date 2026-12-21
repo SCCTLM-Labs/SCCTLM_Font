@@ -687,7 +687,7 @@ export function ExportModal({
     setActionStatus({ kind: 'running', message: 'Đang mở thư mục xuất…' });
     try {
       const res = await osActions.openOutputFolder(target);
-      setActionStatus({ kind: 'info', message: `Đã mở ${res.targetPath} trong Explorer.` });
+      setActionStatus({ kind: 'info', message: `Đã mở ${res.targetPath} .` });
     } catch (err) {
       setActionStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
     }

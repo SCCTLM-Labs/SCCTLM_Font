@@ -1,3 +1,4 @@
+import { shortcutLabel } from '../bridge/platform';
 import { useEffect, useMemo, useState } from 'react';
 import {
   CRITICAL_PAIRS,
@@ -243,7 +244,7 @@ export function KerningInspector({
             type="button"
             onClick={onUndo}
             disabled={!canUndo}
-            title="Hoàn tác (Ctrl+Z)"
+            title={`Hoàn tác (${shortcutLabel('Z')})`}
             className="btn btn-sm"
           >
             Hoàn tác
@@ -252,7 +253,7 @@ export function KerningInspector({
             type="button"
             onClick={onRedo}
             disabled={!canRedo}
-            title="Làm lại (Ctrl+Y)"
+            title={`Làm lại (${shortcutLabel('Y')})`}
             className="btn btn-sm"
           >
             Làm lại

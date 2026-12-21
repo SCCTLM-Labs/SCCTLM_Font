@@ -1,3 +1,4 @@
+import { shortcutLabel } from '../bridge/platform';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
   layoutText,
@@ -649,7 +650,7 @@ export function ProofingCanvas({
         }}
       />
       <div className="proofing-hint">
-        Bấm glyph hoặc khe · Alt+←/→ ±10 · Shift+Alt+←/→ ±1 · Ctrl+Z/Y
+        Bấm glyph hoặc khe · Alt+←/→ ±10 · Shift+Alt+←/→ ±1 · {shortcutLabel('Z/Y')}
       </div>
     </div>
   );

@@ -55,6 +55,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-dev-win.ps1
 
 Tắt hẳn Illustrator rồi mở lại, vào **Window > Extensions > SCCTLM Font**.
 
+### Cài từ mã nguồn (macOS)
+Cần Node.js 20 trở lên, Python 3.11 trở lên và `uv`.
+
+```bash
+bash compiler/build-mac.sh
+npm ci
+npm run build
+bash scripts/install-dev-mac.sh
+```
+
+Tắt hẳn Illustrator rồi mở lại. Gói `SCCTLM_Font.zip` đóng trên Windows không có trình xuất font cho macOS, nên máy Mac phải cài lần đầu từ mã nguồn.
+
 ### Cài từ gói `SCCTLM_Font.zip` (Windows)
 1. Giải nén vào `%APPDATA%\Adobe\CEP\extensions\com.scctlm.font`.
 2. Bật chế độ cho phép extension chưa ký, mỗi máy một lần. Chạy trong PowerShell:
@@ -117,6 +129,8 @@ Bấm **Xuất font**, chọn **OTF tĩnh**, family hoặc **Variable Font**, ch
 | Ctrl+S | Lưu dự án |
 | Ctrl+R | Đọc file |
 | Ctrl+Z / Ctrl+Y | Hoàn tác / làm lại ở tab Kern |
+
+Trên macOS dùng phím **⌘** thay cho Ctrl, và phím **delete** để xóa chữ. Khi đang vẽ trên artboard, lưu file bằng ⌘S.
 
 ## Phần 4. Cập nhật và phát hành
 

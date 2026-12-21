@@ -12,6 +12,8 @@ npm run build
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 
 New-Item -ItemType Directory -Force release | Out-Null
-Compress-Archive -Path dist\* -DestinationPath release\SCCTLM_Font.zip -Force
+# ditto keeps the symlinks and executable bits of the macOS compiler.
+if ($IsMacOS) { ditto -c -k dist release/SCCTLM_Font.zip }
+else { Compress-Archive -Path dist\* -DestinationPath release\SCCTLM_Font.zip -Force }
 "Xong: $((Resolve-Path release\SCCTLM_Font.zip).Path)"
 "Tạo release trên GitHub với tag v$Version và đính kèm file này."

@@ -1,3 +1,4 @@
+import { isDeleteKey } from '../bridge/platform';
 // "Dấu Việt" tab: pick a mark, see every letter that uses it, fix one and sync the rest.
 
 import { useMemo, useState, type ReactNode } from 'react';
@@ -92,7 +93,7 @@ export function VietnameseTab(props: Props) {
       role="tabpanel"
       aria-label="Không gian Dấu Việt"
       onKeyDown={(e) => {
-        if (e.key !== 'Delete' || busy || !(e.target as Element).closest('.ug-cell')) return;
+        if (!isDeleteKey(e.key) || busy || !(e.target as Element).closest('.ug-cell')) return;
         if (glyphs[selected]) onDeleteGlyph(selected);
       }}
     >

@@ -42,7 +42,13 @@ interface Https {
 interface Fs {
   mkdtempSync(prefix: string): string;
   mkdirSync(path: string, options: { recursive: boolean }): void;
-  readdirSync(path: string, options: { withFileTypes: true }): { name: string; isDirectory(): boolean }[];
+  readdirSync(path: string, options: { withFileTypes: true }): {
+    name: string;
+    isDirectory(): boolean;
+    isSymbolicLink(): boolean;
+  }[];
+  readlinkSync(path: string): string;
+  symlinkSync(target: string, path: string): void;
   copyFileSync(from: string, to: string): void;
   writeFileSync(path: string, data: unknown): void;
   existsSync(path: string): boolean;
@@ -106,8 +112,12 @@ function copyTree(from: string, to: string): void {
     .sort((a, b) => Number(a.name === 'index.html') - Number(b.name === 'index.html'));
   for (const entry of entries) {
     const source = path.join(from, entry.name);
-    if (entry.isDirectory()) copyTree(source, path.join(to, entry.name));
-    else fs.copyFileSync(source, path.join(to, entry.name));
+    const target = path.join(to, entry.name);
+    if (entry.isSymbolicLink()) {
+      fs.rmSync(target, { recursive: true, force: true });
+      fs.symlinkSync(fs.readlinkSync(source), target);
+    } else if (entry.isDirectory()) copyTree(source, target);
+    else fs.copyFileSync(source, target);
   }
 }
 

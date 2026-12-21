@@ -1,3 +1,4 @@
+import { isDeleteKey } from '../bridge/platform';
 import { getPresetByGlyphName } from '../data/unicode-presets';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
@@ -91,7 +92,7 @@ function SizeBar(props: {
     const el = target.current;
     if (!el) return;
     const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey) return;
+      if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       set(value - Math.sign(event.deltaY) * 8);
     };
@@ -405,7 +406,7 @@ export function UnicodeGrid({
       className="ug-layout"
       onKeyDown={(e) => {
         // Only while a glyph cell has focus, so typing in a field never deletes anything.
-        if (e.key !== 'Delete' || busy || !(e.target as Element).closest('.ug-cell')) return;
+        if (!isDeleteKey(e.key) || busy || !(e.target as Element).closest('.ug-cell')) return;
         if (selectedName && glyphs[selectedName]) onDeleteGlyph?.(selectedName);
       }}
     >
