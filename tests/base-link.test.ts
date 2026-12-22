@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accentsFromArtboard, followBaseWidths, linkToBases } from '../src/core/base-link';
+import { accentsFromArtboard, dependentsOf, followBaseWidths, linkDependents, linkToBases } from '../src/core/base-link';
 import { flattenGlyphContours, generateVietnameseGlyphs } from '../src/core/diacritic-composer';
 import type { FontContour, UfoGlyph } from '../src/core/types';
 
@@ -57,5 +57,22 @@ describe('base link', () => {
   it('is not overwritten by "Tạo 134 chữ Tiếng Việt"', () => {
     const linked = linkToBases([{ a, aacute }]).changed[0].aacute;
     expect(generateVietnameseGlyphs({ a, aacute: linked }).preservedDirect).toContain('aacute');
+  });
+});
+
+describe('editing a base letter', () => {
+  it('links the accented letters that still hold the old shape, so they follow', () => {
+    const e = glyph('e', [box(50, 0, 500, 400)]);
+    const ecircumflex = glyph('ecircumflex', [box(20, 500, 200, 80), box(-25, 0, 500, 400)]);
+    const ecircumflexacute = glyph('ecircumflexacute', [box(20, 500, 200, 80), box(100, 600, 60, 90), box(50, 0, 500, 400)]);
+    const other = glyph('eacute', [box(100, 500, 60, 90), box(50, 0, 450, 400)]);
+    const glyphs = { e, ecircumflex, ecircumflexacute, eacute: other, a, aacute };
+    const link = linkDependents([glyphs], new Set(['e']));
+    expect(link.linked.sort()).toEqual(['ecircumflex', 'ecircumflexacute']);
+    expect(link.skipped).toEqual(['eacute']);
+
+    const next = { ...glyphs, ...link.changed[0], e: glyph('e', [box(50, 0, 520, 430)]) };
+    expect(dependentsOf(next, new Set(['e'])).sort()).toEqual(['ecircumflex', 'ecircumflexacute']);
+    expect(flattenGlyphContours(next.ecircumflex, next)[1]!.points[2]).toMatchObject({ x: 495, y: 430 });
   });
 });

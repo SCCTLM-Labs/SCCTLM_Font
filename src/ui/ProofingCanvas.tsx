@@ -422,7 +422,7 @@ export function ProofingCanvas({
         ctx.save();
         ctx.translate(originX + run.x * scale, baselineY);
         ctx.scale(scale, -scale);
-        ctx.fill(path, 'evenodd');
+        ctx.fill(path, 'nonzero');
         ctx.restore();
       }
 

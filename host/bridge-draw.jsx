@@ -309,6 +309,7 @@
     var path = layer.pathItems.add();
     path.setEntirePath(data.anchors);
     path.closed = data.closed;
+    try { path.evenodd = false; } catch (ignoreFillRule) {}
     for (var i = 0; i < data.anchors.length; i++) {
       var pp = path.pathPoints[i];
       pp.leftDirection = data.lefts[i];
@@ -600,6 +601,7 @@
       var path = container.pathItems.add();
       path.setEntirePath(data.anchors);
       path.closed = data.closed;
+      try { path.evenodd = false; } catch (ignoreFillRule) {}
       for (var p = 0; p < data.anchors.length; p++) {
         var pp = path.pathPoints[p];
         pp.leftDirection = data.lefts[p];
@@ -726,6 +728,7 @@
       var path = container.pathItems.add();
       path.setEntirePath(data.anchors);
       path.closed = data.closed;
+      try { path.evenodd = false; } catch (ignoreFillRule) {}
       for (var p = 0; p < data.anchors.length; p++) {
         var pp = path.pathPoints[p];
         pp.leftDirection = data.lefts[p];

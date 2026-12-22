@@ -66,7 +66,7 @@ export function OutlinePreview({ glyph }: { glyph: UfoGlyph | null }) {
               <line x1={0} x2={0} y1={view.minY} y2={view.maxY} stroke="#4a4a4a" strokeWidth={2} />
             </>
           )}
-          <path d={view.d} fill="#f2f2f2" fillRule="evenodd" />
+          <path d={view.d} fill="#f2f2f2" fillRule="nonzero" />
         </g>
       </svg>
       <div className="outline-meta">

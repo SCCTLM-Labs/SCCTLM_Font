@@ -1,3 +1,4 @@
+import { isNestedIn } from './nesting';
 import type {
   AiContour,
   AiGlyphUnit,
@@ -231,18 +232,6 @@ function polygonSignedArea(poly: readonly Vec2[]): number {
   return sum / 2;
 }
 
-function pointInPolygon(point: Vec2, poly: readonly Vec2[]): boolean {
-  const [px, py] = point;
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
-    const crosses = yi > py !== yj > py;
-    if (crosses && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
 function reverseContour(contour: CubicContour): CubicContour {
   return {
     closed: contour.closed,
@@ -273,18 +262,7 @@ function normalizeWinding(contours: CubicContour[], warnings: string[]): CubicCo
       if (i === j) continue;
       const otherPoly = polys[j];
       if (Math.abs(polygonSignedArea(otherPoly)) <= Math.abs(area)) continue;
-      // Sample the middle of the first segment; anchors may sit on another boundary.
-      let probe: Vec2;
-      if (contour.nodes.length > 1) {
-        const from = contour.nodes[0];
-        const to = contour.nodes[1];
-        probe = segmentIsCurve(from, to)
-          ? cubicAt(from.a, from.r, to.l, to.a, 0.5)
-          : [(from.a[0] + to.a[0]) / 2, (from.a[1] + to.a[1]) / 2];
-      } else {
-        probe = contour.nodes[0].a;
-      }
-      if (pointInPolygon(probe, otherPoly)) depth++;
+      if (isNestedIn(poly, otherPoly)) depth++;
     }
 
     const wantPositive = depth % 2 === 0;

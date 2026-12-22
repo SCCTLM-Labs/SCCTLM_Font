@@ -3,7 +3,6 @@ import { alternateOf, withAlternates } from '../core/alternates';
 import { getPresetByGlyphName } from '../data/unicode-presets';
 import { useEffect, useMemo, useRef, useState, type RefObject, type ReactNode } from 'react';
 import {
-  CUSTOM_UNICODE_PRESETS,
   formatCodePoint,
   formatCodepoints,
   getUnicodePresetsForCategory,
@@ -12,6 +11,8 @@ import {
 } from '../data/unicode-presets';
 import { flattenGlyphContours, getGlyphStatus, type GlyphStatus } from '../core/diacritic-composer';
 import { syncableMark } from '../core/mark-sync';
+import { customEntryList } from '../core/custom-entries';
+import { tr } from './i18n';
 import type { UfoGlyph } from '../core/types';
 import { contourBounds, contoursToPathData } from './path-data';
 
@@ -254,6 +255,8 @@ export function UnicodeGrid({
   onSelectGlyph,
 }: UnicodeGridProps) {
   const [query, setQuery] = useState('');
+  // Narrow panels only: shows the less used actions of the bottom dock.
+  const [more, setMore] = useState(false);
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [batchSequence, setBatchSequence] = useState('ABCDEF');
   const [customEntries, setCustomEntries] = useState<UnicodePresetEntry[]>([]);
@@ -274,11 +277,12 @@ export function UnicodeGrid({
     };
     window.addEventListener('click', close);
     window.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', close, true);
+    // Not 'scroll': selecting a glyph resizes the list, which scrolls it and would close the menu at once.
+    window.addEventListener('wheel', close, true);
     return () => {
       window.removeEventListener('click', close);
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('wheel', close, true);
     };
   }, [menu]);
 
@@ -296,7 +300,7 @@ export function UnicodeGrid({
   const entries = useMemo(() => {
     const plain =
       activeCategory === 'custom'
-        ? [...CUSTOM_UNICODE_PRESETS, ...customEntries]
+        ? customEntryList(glyphs, customEntries)
         : getUnicodePresetsForCategory(activeCategory);
     return withAlternates<UnicodePresetEntry>(plain, glyphNames.split(' '), (base, glyphName) => ({
       ...base,
@@ -304,7 +308,7 @@ export function UnicodeGrid({
       codepoints: [],
       recipe: undefined,
     }));
-  }, [activeCategory, customEntries, glyphNames]);
+  }, [activeCategory, customEntries, glyphNames]); // glyphNames stands for glyphs here
 
   const codepointFilter = useMemo(() => parseSearchCodepoint(query), [query]);
   const filtered = useMemo(
@@ -433,7 +437,7 @@ export function UnicodeGrid({
         {sidebar}
 
         <span className="badge badge-muted tabular">
-          {completedCount} / {entries.length} hoàn tất
+          {tr('{0} / {1} hoàn tất', completedCount, entries.length)}
         </span>
       </div>
 
@@ -446,24 +450,24 @@ export function UnicodeGrid({
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm ký tự, tên glyph hoặc U+1EA5"
+            placeholder={tr('Tìm ký tự, tên glyph hoặc U+1EA5')}
             spellCheck={false}
             aria-label="Tìm ký tự Unicode"
             className="sc-input grow"
           />
           <span className="ug-count">
-            {filtered.length} hiện · {completedCount}/{entries.length} xong
+            {tr('{0} hiện · {1}/{2} xong', filtered.length, completedCount, entries.length)}
           </span>
         </div>
 
-        <SizeBar label="Cỡ ô" storageKey="scctlm.cell" min={60} max={220} value={cellSize} target={scrollRef} onChange={setCellSize} />
+        <SizeBar label={tr('Cỡ ô')} storageKey="scctlm.cell" min={60} max={220} value={cellSize} target={scrollRef} onChange={setCellSize} />
         {activeCategory === 'custom' && (
           <div className="sc-subcard sc-stack sc-stack-md">
             <div className="sc-grid-3">
               <input
                 value={customChar}
                 onChange={(e) => setCustomChar(e.target.value)}
-                placeholder="Ký tự"
+                placeholder={tr('Ký tự')}
                 aria-label="Ký tự tùy chỉnh"
                 className="sc-input"
               />
@@ -478,7 +482,7 @@ export function UnicodeGrid({
               <input
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
-                placeholder="Tên glyph"
+                placeholder={tr('Tên glyph')}
                 spellCheck={false}
                 aria-label="Tên glyph tùy chỉnh"
                 className="sc-input"
@@ -486,7 +490,7 @@ export function UnicodeGrid({
             </div>
             <div className="sc-row sc-row-between">
               <button type="button" onClick={handleAddCustom} className="btn btn-sm">
-                Thêm ô tùy chỉnh
+                {tr('Thêm ô tùy chỉnh')}
               </button>
               {customError && <span className="fs-xs text-err">{customError}</span>}
             </div>
@@ -500,7 +504,7 @@ export function UnicodeGrid({
         >
           {filtered.length === 0 ? (
             <div className="sc-empty" style={{ border: 0, height: '100%', minHeight: 128 }}>
-              Không có ký tự khớp bộ lọc.
+              {tr('Không có ký tự khớp bộ lọc.')}
             </div>
           ) : (
             <div className="relative" style={{ height: totalRows * ROW_HEIGHT + CELL_GAP, position: 'relative' }}>
@@ -550,7 +554,7 @@ export function UnicodeGrid({
                         {preview ? (
                           <svg viewBox={preview.viewBox} preserveAspectRatio="xMidYMid meet">
                             <g transform="scale(1,-1)">
-                              <path d={preview.d} fill="#f2f2f2" fillRule="evenodd" />
+                              <path d={preview.d} fill="#f2f2f2" fillRule="nonzero" />
                             </g>
                           </svg>
                         ) : (
@@ -563,10 +567,10 @@ export function UnicodeGrid({
                           {entry.codepoints.length > 0
                             ? formatCodepoints(entry.codepoints)
                             : alternateOf(entry.glyphName)
-                              ? 'thay thế'
-                              : 'nội bộ'}
+                              ? tr('thay thế')
+                              : tr('nội bộ')}
                         </div>
-                        <div className={STATUS_TEXT[status]}>{STATUS_LABEL[status]}</div>
+                        <div className={STATUS_TEXT[status]}>{tr(STATUS_LABEL[status])}</div>
                       </div>
                     </button>
                   );
@@ -578,22 +582,22 @@ export function UnicodeGrid({
 
       </div>
 
-      <div className="ug-actions">
-        <div className="sc-card sc-stack">
+      <div className={`ug-actions ${more ? 'open' : ''}`}>
+        <div className="sc-card sc-stack ug-card-detail">
           <div ref={previewRef} className="ug-big" style={{ height: previewSize }}>
             {selectedEntry && previews[selectedEntry.glyphName] ? (
               <svg viewBox={previews[selectedEntry.glyphName]!.viewBox} preserveAspectRatio="xMidYMid meet">
                 <g transform="scale(1,-1)">
-                  <path d={previews[selectedEntry.glyphName]!.d} fillRule="evenodd" />
+                  <path d={previews[selectedEntry.glyphName]!.d} fillRule="nonzero" />
                 </g>
               </svg>
             ) : selectedEntry ? (
               <span style={{ fontSize: previewSize * 0.6 }}>{displayChar(selectedEntry)}</span>
             ) : (
-              <span>Chọn một chữ để xem</span>
+              <span>{tr('Chọn một chữ để xem')}</span>
             )}
           </div>
-          <SizeBar label="Cỡ xem" storageKey="scctlm.preview" min={100} max={420} value={previewSize} target={previewRef} onChange={setPreviewSize} />
+          <SizeBar label={tr('Cỡ xem')} storageKey="scctlm.preview" min={100} max={420} value={previewSize} target={previewRef} onChange={setPreviewSize} />
         <div className="ug-detail">
           {selectedEntry ? (
             <>
@@ -603,8 +607,8 @@ export function UnicodeGrid({
                     {displayChar(selectedEntry)} · {selectedEntry.glyphName}
                   </div>
                   <div className="ug-detail-meta">
-                    {selectedEntry.codepoints.length > 0 ? formatCodepoints(selectedEntry.codepoints) : alternateOf(selectedEntry.glyphName) ? 'ký tự thay thế' : 'dấu nội bộ'} ·{' '}
-                    <span className={STATUS_TEXT[selectedStatus].replace('ug-cell-status ', '')}>{STATUS_LABEL[selectedStatus]}</span>
+                    {selectedEntry.codepoints.length > 0 ? formatCodepoints(selectedEntry.codepoints) : tr(alternateOf(selectedEntry.glyphName) ? 'ký tự thay thế' : 'dấu nội bộ')} ·{' '}
+                    <span className={STATUS_TEXT[selectedStatus].replace('ug-cell-status ', '')}>{tr(STATUS_LABEL[selectedStatus])}</span>
                   </div>
                 </div>
                 <span className={STATUS_DOT[selectedStatus]} />
@@ -617,7 +621,7 @@ export function UnicodeGrid({
                   title="Gán trực tiếp Mode A; với glyph ghép, thao tác này thay thành phần bằng vector AI đang chọn."
                   className="btn btn-blue btn-sm"
                 >
-                  Gán từ AI
+                  {tr('Gán từ AI')}
                 </button>
                 <button
                   type="button"
@@ -625,7 +629,7 @@ export function UnicodeGrid({
                   disabled={busy || !selectedGlyph}
                   className="btn btn-sm"
                 >
-                  Gửi sang AI
+                  {tr('Gửi sang AI')}
                 </button>
                 {onDecompose && (selectedStatus === 'component' || selectedStatus === 'overridden') && (
                   <button
@@ -634,61 +638,65 @@ export function UnicodeGrid({
                     disabled={busy}
                     className="btn btn-amber btn-sm"
                   >
-                    Tách
+                    {tr('Tách')}
                   </button>
                 )}
               </div>
             </>
           ) : (
             <p className="muted fs-xs" style={{ margin: 0 }}>
-              Chọn 1 ô ký tự để gán nét từ AI, gửi sang Illustrator hoặc chỉnh anchor.
+              {tr('Chọn 1 ô ký tự để gán nét từ AI, gửi sang Illustrator hoặc chỉnh anchor.')}
             </p>
           )}
         </div>
           {selectedEntry && onOpenArtboard && (
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onOpenArtboard(selectedEntry.glyphName)}>
-              Mở trong Illustrator
+              {tr('Mở trong Illustrator')}
             </button>
           )}
         </div>
 
         {(onCreateArtboards || onReadArtboards) && (
-          <div className="sc-card sc-stack">
-            <h2 className="sc-card-title">File .ai của bộ chữ</h2>
+          <div className="sc-card sc-stack ug-card-files">
+            <h2 className="sc-card-title">{tr('File .ai của bộ chữ')}</h2>
             {onCreateArtboards && (
               <button type="button" onClick={() => onCreateArtboards(filtered)} disabled={busy || filtered.length === 0} className="btn">
-                Tạo / mở file ({filtered.length} chữ)
+                {tr('Tạo / mở file ({0} chữ)', filtered.length)}
               </button>
             )}
             {onReadGlyphFiles && (
               <button type="button" onClick={onReadGlyphFiles} disabled={busy} className="btn btn-primary">
-                Đọc file và xem thử
+                {tr('Đọc file và xem thử')}
               </button>
             )}
             {onReadArtboards && (
-              <button type="button" onClick={onReadArtboards} disabled={busy} className="btn">
-                Đọc file đang mở
+              <button type="button" onClick={onReadArtboards} disabled={busy} className="btn ug-read-open">
+                {tr('Đọc file đang mở')}
               </button>
             )}
           </div>
         )}
 
+        <button type="button" className="btn ug-more" aria-expanded={more} onClick={() => setMore(!more)}>
+          {more ? `${tr('Thu gọn')} ▴` : `${tr('Thêm')} ▾`}
+        </button>
+
         <div className="sc-card sc-stack">
-          <h2 className="sc-card-title">Kiểm tra</h2>
+          <h2 className="sc-card-title">{tr('Kiểm tra')}</h2>
           {onCheckMissing && (
             <button type="button" onClick={onCheckMissing} disabled={busy} className="btn">
-              Kiểm tra chữ còn thiếu
+              {tr('Kiểm tra chữ còn thiếu')}
             </button>
           )}
           {onAutoSpace && (
             <button type="button" onClick={onAutoSpace} disabled={busy} className="btn">
-              Canh khoảng cách tự động…
+              {tr('Canh khoảng cách tự động…')}
             </button>
           )}
         </div>
 
         <details className="sc-card">
-          <summary>Ít dùng</summary>
+          <summary>{tr('Ít dùng')}</summary>
           <div className="sc-stack" style={{ marginTop: 10 }}>
         <div className="sc-row sc-row-tight">
           <input
@@ -769,11 +777,11 @@ export function UnicodeGrid({
         >
           {onOpenArtboard && (
             <button type="button" role="menuitem" className="btn btn-sm" onClick={() => onOpenArtboard(menu.entry.glyphName)}>
-              Mở artboard
+              {tr('Mở artboard')}
             </button>
           )}
           <button type="button" role="menuitem" className="btn btn-sm" disabled={busy} onClick={() => onAssignCell(menu.entry)}>
-            Gán từ AI
+            {tr('Gán từ AI')}
           </button>
           <button
             type="button"
@@ -782,7 +790,7 @@ export function UnicodeGrid({
             disabled={busy || !glyphs[menu.entry.glyphName]}
             onClick={() => onSendToAI(menu.entry.glyphName)}
           >
-            Gửi sang AI
+            {tr('Gửi sang AI')}
           </button>
           {onSyncMark && syncableMark(menu.entry.glyphName) && (
             <button
@@ -804,7 +812,7 @@ export function UnicodeGrid({
               title={glyphs[menu.entry.glyphName] ? 'Tạo thêm một kiểu khác cho ký tự này' : 'Vẽ ký tự gốc trước'}
               onClick={() => onAddAlternate(menu.entry.glyphName)}
             >
-              Thêm ký tự thay thế
+              {tr('Thêm ký tự thay thế')}
             </button>
           )}
           {onDeleteGlyph && (
@@ -815,7 +823,7 @@ export function UnicodeGrid({
               disabled={busy || !glyphs[menu.entry.glyphName]}
               onClick={() => onDeleteGlyph(menu.entry.glyphName)}
             >
-              Xóa glyph
+              {tr('Xóa glyph')}
             </button>
           )}
         </div>

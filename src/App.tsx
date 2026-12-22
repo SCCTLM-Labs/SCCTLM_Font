@@ -20,8 +20,17 @@ import {
   toDemoArtboardPayload,
 } from './core/demo-artboard';
 import { decomposeGlyph, flattenGlyphContours, generateVietnameseInStore } from './core/diacritic-composer';
-import { accentsFromArtboard, followBaseWidths, isLinkedGlyph, linkToBases } from './core/base-link';
+import {
+  accentsFromArtboard,
+  dependentsOf,
+  followBaseWidths,
+  isBaseLetter,
+  isLinkedGlyph,
+  linkDependents,
+  linkToBases,
+} from './core/base-link';
 import { syncMark } from './core/mark-sync';
+import { adjustUpperMarks, type MarkAdjust } from './core/mark-scale';
 import { masterNameError } from './core/master-name';
 import { VietnameseTab } from './ui/VietnameseTab';
 import { alternateOf, nextAlternateName } from './core/alternates';
@@ -29,6 +38,7 @@ import { italicStyleName, measure, planTransform, transformGlyphs, type Transfor
 import { SetSidebar, type MarkId } from './ui/SetSidebar';
 import { WarningList } from './ui/WarningList';
 import { UpdateButton, UpdateCard } from './ui/UpdateCard';
+import { getLang, setLang, tr, type Lang } from './ui/i18n';
 import { ALL_SET_FILES, glyphFilePath, groupBySetFile, legacyGlyphFilePath, setFileOf } from './core/glyph-files';
 import { autoKernGroups, kernTarget, suggestKerning } from './core/kern-tools';
 import { autoSpace, suggestStemGap } from './core/auto-space';
@@ -271,6 +281,11 @@ export function App() {
   const [spacing, setSpacing] = useState<string | null>(null);
   // "Mới…" form; null while closed.
   const [newFont, setNewFont] = useState<{ family: string; style: string } | null>(null);
+  const [lang, setLanguage] = useState<Lang>(getLang);
+  const pickLang = (next: Lang) => {
+    setLang(next);
+    setLanguage(next);
+  };
   const [activeTab, setActiveTab] = useState<'glyphs' | 'vi' | 'proofing' | 'masters' | 'workspace'>('glyphs');
   // The drawing tab shows a character set ('glyphs') or one mark's letters ('vi').
   const [category, setCategory] = useState<UnicodeCategoryId>('vietnamese');
@@ -1525,7 +1540,8 @@ export function App() {
       let empty = 0;
       for (const board of res.artboards) {
         const alternate = alternateOf(board.name);
-        const cp = codepointFromObjectName(alternate?.base ?? board.name);
+        // A custom glyph with its own name is recognised by the Unicode it already has.
+        const cp = codepointFromObjectName(alternate?.base ?? board.name) ?? glyphs[board.name]?.unicodes?.[0] ?? null;
         if (cp === null) {
           if (board.unit) unknown.push(board.name || '(không tên)');
           continue;
@@ -1540,7 +1556,7 @@ export function App() {
         const boardMetrics = artboardMetrics(board);
         const built = buildDirectGlyphFromUnit(board.unit, String.fromCodePoint(cp), boardMetrics, {
           resolveMetrics: () => boardMetrics,
-          ...(alternate ? { glyphName: board.name } : {}),
+          ...(alternate || glyphs[board.name] ? { glyphName: board.name } : {}),
         });
         if (alternate) built.glyph.unicodes = [];
         for (const w of built.warnings) warn.push(`${board.name}: ${w}`);
@@ -1562,15 +1578,52 @@ export function App() {
         }
         changed.push(built.glyph);
       }
+      let synced = '';
       if (changed.length > 0) {
         // One safety copy per session before the automatic updates start.
         if (only && !autoBackedUp.current) {
           backupNow();
           autoBackedUp.current = true;
         }
-        const list = followBaseWidths(glyphs, changed);
+        // Accented letters follow an edited letter: link any that still carry a copy of the old one.
+        const bases = new Set(changed.map((g) => g.name).filter((name) => glyphs[name] && isBaseLetter(name)));
+        let edits = changed;
+        if (bases.size > 0) {
+          const current = captureMasters();
+          const active = current.findIndex((master) => master.name === activeMasterNameRef.current);
+          const merged = { ...glyphs, ...glyphMapFromList(changed.filter((g) => !bases.has(g.name))) };
+          const inputs = current.map((master, index) => (index === active ? merged : master.glyphs));
+          const link = linkDependents(active < 0 ? [merged] : inputs, bases);
+          const mine = link.changed[Math.max(active, 0)] ?? {};
+          edits = [...changed.filter((g) => !mine[g.name]), ...Object.values(mine)];
+          if (active >= 0 && link.linked.length > 0 && current.length > 1) {
+            const next: AppMaster[] = [];
+            for (const [index, master] of current.entries()) {
+              const updates = index === active ? [] : Object.values(link.changed[index] ?? {});
+              if (updates.length > 0) await masterStoresRef.current.get(master.name)?.saveGlyphs(updates);
+              next.push(index === active ? { ...master, glyphs } : { ...master, glyphs: { ...master.glyphs, ...link.changed[index] } });
+            }
+            // A save later in this same read must see the new links.
+            masterSnapshotsRef.current = next;
+            setMasters(next);
+          }
+          if (link.skipped.length > 0) {
+            warn.push(`Chưa đồng bộ được (thân chữ đã khác chữ gốc từ trước): ${link.skipped.join(', ')}`);
+          }
+        }
+        const list = followBaseWidths(glyphs, edits);
         await persistGlyphs(list);
         updateGlyphs((prev) => ({ ...prev, ...glyphMapFromList(list) }));
+        if (bases.size > 0) {
+          const next = { ...glyphs, ...glyphMapFromList(list) };
+          const followers = dependentsOf(next, bases);
+          if (followers.length > 0) {
+            const redrawn = await redrawArtboards(followers.map((name) => next[name]!), next, true);
+            // Back to the file that was being edited.
+            if (only?.[0]) await client.glyphFile('open', only[0]);
+            synced = ` Đồng bộ ${followers.length} chữ có dấu theo ${[...bases].join(', ')}, vẽ lại ${redrawn} artboard.`;
+          }
+        }
         setEditorGlyphName(changed[0].name);
         setLoadedGlyphName(changed[0].name);
       }
@@ -1590,7 +1643,7 @@ export function App() {
       }
       setStatus({
         kind: 'info',
-        message: `${only ? 'Tự đồng bộ. ' : ''}Đọc ${res.artboards.length} artboard: cập nhật ${changed.length} glyph, ${unchanged} không đổi, ${empty} trống.${saved ? ' Đã lưu dự án.' : ''}`,
+        message: `${only ? 'Tự đồng bộ. ' : ''}Đọc ${res.artboards.length} artboard: cập nhật ${changed.length} glyph, ${unchanged} không đổi, ${empty} trống.${saved ? ' Đã lưu dự án.' : ''}${synced}`,
       });
       if (showPreview) setActiveTab('proofing');
     });
@@ -1636,7 +1689,7 @@ export function App() {
   };
 
   /** Redraws the existing artboards of these glyphs; a failure only warns, the font is already saved. */
-  const redrawArtboards = async (list: UfoGlyph[], map: Record<string, UfoGlyph>): Promise<number> => {
+  const redrawArtboards = async (list: UfoGlyph[], map: Record<string, UfoGlyph>, closeAfter = false): Promise<number> => {
     if (!client) return 0;
     try {
       const boards = list.map((glyph) => ({
@@ -1652,10 +1705,14 @@ export function App() {
       if (projectPath) {
         for (const [set, part] of groupBySetFile(boards, (glyph) => glyph.name)) {
           const file = glyphFilePath(projectPath, activeMasterName, set);
-          if (!(await client.glyphFile('open', file)).found) continue;
+          const opened = await client.glyphFile('open', file);
+          if (!opened.found) continue;
           used = true;
           total += await redraw(part);
           await client.glyphFile('save', file);
+          if (closeAfter && opened.openedNow) await client.glyphFile('close', file);
+          // Our own save is not an edit to read back.
+          glyphWatch.accept(file);
         }
       }
       return used ? total : await redraw(boards);
@@ -1739,6 +1796,31 @@ export function App() {
       setStatus({
         kind: 'info',
         message: `Đã đồng bộ dấu sang ${result.updated.length} chữ, vẽ lại ${redrawn} artboard. Hãy canh lại vị trí dấu rồi "Đọc lại từ artboard".`,
+      });
+    });
+
+  const handleAdjustUpperMarks = (adjust: MarkAdjust) =>
+    run(async () => {
+      const result = adjustUpperMarks(glyphs, adjust);
+      const what = `cỡ ${Math.round(adjust.scale * 100)}%, ngang ${adjust.dx}, dọc ${adjust.dy}`;
+      if (result.updated.length === 0) {
+        setStatus({ kind: 'info', message: 'Không tìm thấy dấu nào trên chữ hoa để chỉnh.' });
+        return;
+      }
+      const ok = await askConfirm(
+        `Chỉnh dấu của ${result.updated.length} chữ hoa (${what}; master ${activeMasterName}) và vẽ lại artboard của chúng.\n` +
+          'Chỉnh sửa chưa "Đọc lại" trên các artboard đó sẽ mất.',
+      );
+      if (!ok) return;
+      backupNow();
+      await persistGlyphs(result.updated);
+      const next = { ...glyphs, ...glyphMapFromList(result.updated) };
+      updateGlyphs((prev) => ({ ...prev, ...glyphMapFromList(result.updated) }));
+      const redrawn = await redrawArtboards(result.updated, next);
+      setBridgeWarnings(result.skipped.length > 0 ? [`Không tách được dấu, giữ nguyên: ${result.skipped.join(', ')}`] : []);
+      setStatus({
+        kind: 'info',
+        message: `Đã chỉnh dấu ${result.updated.length} chữ hoa (${what}), vẽ lại ${redrawn} artboard.`,
       });
     });
 
@@ -2320,14 +2402,38 @@ export function App() {
   };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${activeTab === 'glyphs' ? 'is-drawing' : ''}`}>
       <header className="top">
-        <div className="top-card top-name" title={docInfo ? `Đã kết nối — ${docInfo.name}` : 'Chưa mở tài liệu'}>
-          <b>{fontInfo.familyName || 'SCCTLM Font'}</b>
-          <span>
-            <span className={`status-dot ${status.kind === 'error' ? 'is-error' : client ? 'is-on' : ''}`} />
-            {version ? ` AI ${version}` : ' Ngoài Illustrator'}
-          </span>
+        <div className="top-card top-brand">
+          <div className="top-name" title={docInfo ? `Đã kết nối — ${docInfo.name}` : 'Chưa mở tài liệu'}>
+            <b>{fontInfo.familyName || 'SCCTLM Font'}</b>
+            <span>
+              <span className={`status-dot ${status.kind === 'error' ? 'is-error' : client ? 'is-on' : ''}`} />
+              {version ? ` AI ${version}` : ` ${tr('Ngoài Illustrator')}`}
+            </span>
+          </div>
+          <UpdateButton
+            confirm={(next) =>
+              glyphCount > 0
+                ? askConfirm(tr('Cập nhật lên bản {0}? Bảng sẽ tải lại, phần chưa bấm Lưu… sẽ mất.', next))
+                : Promise.resolve(true)
+            }
+            report={(kind, message) => setStatus({ kind, message })}
+          />
+          <div className="seg" role="group" aria-label="Ngôn ngữ / Language">
+            {(['vi', 'en'] as const).map((code) => (
+              <button
+                key={code}
+                type="button"
+                className={`seg-btn ${lang === code ? 'on' : ''}`}
+                aria-pressed={lang === code}
+                title={code === 'vi' ? 'Tiếng Việt' : 'English'}
+                onClick={() => pickLang(code)}
+              >
+                {code.toUpperCase()}
+              </button>
+            ))}
+          </div>
         </div>
         <nav className="top-card tabs" role="tablist" aria-label="Không gian làm việc SCCTLM Font">
           {tabs.map((tab) => (
@@ -2340,17 +2446,17 @@ export function App() {
               onClick={() => setActiveTab(tab.id)}
             >
               {renderTabIcon(tab.id)}
-              <span>{tab.label}</span>
+              <span>{tr(tab.label)}</span>
             </button>
           ))}
         </nav>
         <span className="bar-spacer" />
-        <div className="top-card">
+        <div className="top-card top-actions">
           <button type="button" className="btn" onClick={() => setNewFont({ family: '', style: 'Regular' })} disabled={busy}>
-            Mới
+            {tr('Mới')}
           </button>
           <button type="button" className="btn" onClick={handleOpenClick} disabled={busy || !getCepNode()}>
-            Mở
+            {tr('Mở')}
           </button>
           <button
             type="button"
@@ -2358,22 +2464,14 @@ export function App() {
             onClick={() => (projectPath ? void run(() => handleSaveProject(projectPath)) : void handleSaveClick())}
             disabled={busy || !getCepNode()}
           >
-            Lưu
+            {tr('Lưu')}
           </button>
-          <UpdateButton
-            confirm={(next) =>
-              glyphCount > 0
-                ? askConfirm(`Cập nhật lên bản ${next}? Bảng sẽ tải lại, phần chưa bấm Lưu… sẽ mất.`)
-                : Promise.resolve(true)
-            }
-            report={(kind, message) => setStatus({ kind, message })}
-          />
           <button type="button" className="btn btn-primary" onClick={() => setExportOpen(true)} disabled={busy}>
-            Xuất font
+            {tr('Xuất font')}
           </button>
         </div>
         <span className="top-break" />
-        <div className="top-card">
+        <div className="top-card top-masters">
           <div className="seg" role="group" aria-label="Master đang chọn">
             {masterSnapshots.map((master) => (
               <button
@@ -2394,8 +2492,8 @@ export function App() {
         </div>
         <div className="top-card top-path">
           <div>
-            <small>{projectPath ? 'Đã lưu dự án tại' : 'Chưa lưu dự án'}</small>
-            <span title={projectPath ?? undefined}>{projectPath ?? 'Bấm Lưu trước khi tắt Illustrator.'}</span>
+            <small>{tr(projectPath ? 'Đã lưu dự án tại' : 'Chưa lưu dự án')}</small>
+            <span title={projectPath ?? undefined}>{projectPath ?? tr('Bấm Lưu trước khi tắt Illustrator.')}</span>
           </div>
           {projectPath && (
             <button
@@ -2405,12 +2503,12 @@ export function App() {
               onClick={() => handleReadArtboards(true)}
               title="Lưu file .ai đang mở, đọc các chữ vào font và lưu dự án"
             >
-              Đọc file
+              {tr('Đọc file')}
             </button>
           )}
           {projectPath && (
             <button type="button" className="btn" onClick={handleOpenProjectFolder}>
-              Mở thư mục
+              {tr('Mở thư mục')}
             </button>
           )}
         </div>
@@ -2425,10 +2523,10 @@ export function App() {
             <p style={{ margin: 0, whiteSpace: 'pre-line', wordBreak: 'break-word' }}>{confirmBox.message}</p>
             <div className="sc-row sc-row-tight">
               <button type="button" className="btn btn-primary btn-sm" onClick={() => answerConfirm(true)}>
-                Đồng ý
+                {tr('Đồng ý')}
               </button>
               <button type="button" autoFocus className="btn btn-sm" onClick={() => answerConfirm(false)}>
-                Hủy
+                {tr('Hủy')}
               </button>
             </div>
           </div>
@@ -2663,6 +2761,7 @@ export function App() {
           onSelectGlyph={setEditorGlyphName}
           onOpenArtboard={handleOpenArtboard}
           onSyncMark={handleSyncMark}
+          onAdjustUpperMarks={handleAdjustUpperMarks}
           onGenerate={handleGenerateVietnamese}
           onLinkBases={handleLinkBases}
           onDeleteGlyph={handleDeleteGlyph}

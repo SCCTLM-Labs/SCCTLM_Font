@@ -297,6 +297,8 @@ def compile_ufo_to_otf(
         ttf = ufo2ft.compileOTF(
             font,
             optimizeCFF=2 if subroutinize else 1,
+            # Shapes drawn as separate overlapping pieces become one outline; the UFO keeps them apart.
+            removeOverlaps=True,
         )
     except Exception as exc:
         raise CompilerError(

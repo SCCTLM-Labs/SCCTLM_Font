@@ -793,7 +793,7 @@ def _compile_static_instance_font(
     vietnamese_features.apply_vertical_metrics_to_ufo(font, metrics)
     subroutinize = bool(getattr(args, "subroutinize", False)) if args is not None else False
     try:
-        ttf = ufo2ft.compileOTF(font, optimizeCFF=2 if subroutinize else 1)
+        ttf = ufo2ft.compileOTF(font, optimizeCFF=2 if subroutinize else 1, removeOverlaps=True)
     except Exception as exc:
         raise VarCompileError(
             "COMPILE_FAILED",

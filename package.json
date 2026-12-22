@@ -1,6 +1,6 @@
 {
   "name": "scctlm-font",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "updateRepo": "SCCTLM-Labs/SCCTLM_Font",
   "description": "Adobe Illustrator font & variable font CEP panel (Windows + macOS)",

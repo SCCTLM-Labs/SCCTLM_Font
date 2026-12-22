@@ -14,6 +14,7 @@
 // The Auto-Fixer captures a full pre-flight snapshot before every mutation so
 // Undo/Redo restores both in-memory state and persisted .glif / groups.plist.
 
+import { isNestedIn } from './nesting';
 import { balancePoints } from './redundant-points';
 import { decomposeGlyph } from './diacritic-composer';
 import type { GroupsMap } from './glyph-layout';
@@ -362,20 +363,6 @@ function contourBBox(parsed: ParsedContour | null): ContourBBox {
   return { minX, minY, maxX, maxY };
 }
 
-function pointInPolygon(point: [number, number], polygon: Array<[number, number]>): boolean {
-  let inside = false;
-  const [x, y] = point;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const xi = polygon[i][0];
-    const yi = polygon[i][1];
-    const xj = polygon[j][0];
-    const yj = polygon[j][1];
-    const intersects = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-12) + xi;
-    if (intersects) inside = !inside;
-  }
-  return inside;
-}
-
 function contourContains(outer: ParsedContour, outerBBox: ContourBBox, inner: ParsedContour, innerBBox: ContourBBox): boolean {
   if (outer.anchors.length === 0 || inner.anchors.length === 0) return false;
   if (
@@ -388,8 +375,7 @@ function contourContains(outer: ParsedContour, outerBBox: ContourBBox, inner: Pa
   }
   const polygon = contourPolygon(outer);
   if (polygon.length < 3) return false;
-  const first = inner.anchors[0];
-  return pointInPolygon([first.x, first.y], polygon);
+  return isNestedIn(contourPolygon(inner), polygon);
 }
 
 /** Computes geometry, signed area, bounding box and containment depth for contours. */

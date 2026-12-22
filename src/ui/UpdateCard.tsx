@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { extensionBaseDir } from '../bridge/cep-client';
 import { getCepNode } from '../bridge/node-fs';
+import { tr } from './i18n';
 import { installRelease, isNewer, latestRelease, type Release } from '../bridge/updater';
 
 export function UpdateCard() {
@@ -91,23 +92,23 @@ export function UpdateButton(props: {
   const update = async () => {
     setWorking(true);
     try {
-      props.report('info', 'Đang kiểm tra bản mới…');
+      props.report('info', tr('Đang kiểm tra bản mới…'));
       const latest = await latestRelease(__UPDATE_REPO__);
       if (!isNewer(latest.version, __APP_VERSION__)) {
         setRelease(null);
-        props.report('info', `Bạn đang dùng bản mới nhất (${__APP_VERSION__}).`);
+        props.report('info', tr('Bạn đang dùng bản mới nhất ({0}).', __APP_VERSION__));
         return;
       }
       setRelease(latest);
       if (!(await props.confirm(latest.version))) {
-        props.report('info', `Chưa cập nhật. Đang dùng bản ${__APP_VERSION__}.`);
+        props.report('info', tr('Chưa cập nhật. Đang dùng bản {0}.', __APP_VERSION__));
         return;
       }
-      props.report('info', `Đang tải và cài bản ${latest.version}, đừng đóng bảng…`);
+      props.report('info', tr('Đang tải và cài bản {0}, đừng đóng bảng…', latest.version));
       await installRelease(latest, extensionBaseDir());
       window.location.reload();
     } catch (error) {
-      props.report('error', `Cập nhật chưa được: ${error instanceof Error ? error.message : String(error)}`);
+      props.report('error', tr('Cập nhật chưa được: {0}', error instanceof Error ? error.message : String(error)));
     } finally {
       setWorking(false);
     }
@@ -119,9 +120,9 @@ export function UpdateButton(props: {
       className={release ? 'btn btn-primary' : 'btn'}
       disabled={working}
       onClick={update}
-      title={`Đang dùng bản ${__APP_VERSION__}`}
+      title={tr('Đang dùng bản {0}', __APP_VERSION__)}
     >
-      {working ? 'Đang cập nhật…' : release ? `Cập nhật ${release.version}` : 'Cập nhật'}
+      {working ? tr('Đang cập nhật…') : release ? tr('Cập nhật {0}', release.version) : tr('Cập nhật')}
     </button>
   );
 }

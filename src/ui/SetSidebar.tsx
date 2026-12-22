@@ -3,6 +3,7 @@
 
 import { useState } from 'react';
 import { UNICODE_CATEGORIES, type UnicodeCategoryId } from '../data/unicode-presets';
+import { tr } from './i18n';
 
 export const MARKS = [
   { id: 'acutecomb', label: 'Sắc' },
@@ -35,18 +36,18 @@ export function SetSidebar({ category, mark, onCategory, onMark }: Props) {
 
   const item = (key: string, label: string, on: boolean, pick: () => void) => (
     <button key={key} type="button" aria-pressed={on} className={`ug-category ${on ? 'on' : ''}`} onClick={pick}>
-      {label}
+      {tr(label)}
     </button>
   );
   const set = (id: UnicodeCategoryId) => item(id, labelOf(id), mark === null && category === id, () => onCategory(id));
 
   return (
     <>
-      <h2 className="sc-card-title">Bộ chữ</h2>
+      <h2 className="sc-card-title">{tr('Bộ chữ')}</h2>
       <div className="ug-categories" role="group" aria-label="Danh mục bộ chữ">
         {set(plain[0]!)}
         <button type="button" className="ug-category ug-group" aria-expanded={open} onClick={() => setOpen(!open)}>
-          Dấu Việt {open ? '▾' : '▸'}
+          {tr('Dấu Việt')} {open ? '▾' : '▸'}
         </button>
         {open && (
           <div className="ug-subsets">

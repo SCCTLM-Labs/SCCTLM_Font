@@ -208,6 +208,7 @@ function tryComposeComponents(
   recipe: GlyphRecipe,
   glyphs: Map<string, UfoGlyph>,
   deltas: ComponentDeltas,
+  scales: ReadonlyMap<string, readonly [number, number]> = new Map(),
 ): ComposeAttempt {
   const baseGlyph = glyphs.get(recipe.base);
   if (!baseGlyph) return { components: null, baseAdvanceWidth: 0, reason: `missing base glyph "${recipe.base}"` };
@@ -256,14 +257,16 @@ function tryComposeComponents(
       target = baseAnchor;
     }
 
-    const offsetX = round2(target.x - markAnchor.x + mark.delta.x);
-    const offsetY = round2(target.y - markAnchor.y + mark.delta.y);
-    components.push({ base: mark.glyphName, xOffset: offsetX, yOffset: offsetY });
+    const [sx, sy] = scales.get(mark.glyphName) ?? [1, 1];
+    const offsetX = round2(target.x - sx * markAnchor.x + mark.delta.x);
+    const offsetY = round2(target.y - sy * markAnchor.y + mark.delta.y);
+    const scaled = sx !== 1 || sy !== 1 ? { xScale: sx, yScale: sy } : {};
+    components.push({ base: mark.glyphName, ...scaled, xOffset: offsetX, yOffset: offsetY });
 
     if (pair.markAnchor === '_top') {
       const stackAnchor = findAnchor(markGlyph.anchors, 'top');
       if (stackAnchor) {
-        stackTop = { x: round2(offsetX + stackAnchor.x), y: round2(offsetY + stackAnchor.y) };
+        stackTop = { x: round2(offsetX + sx * stackAnchor.x), y: round2(offsetY + sy * stackAnchor.y) };
       }
     }
   }
@@ -288,7 +291,11 @@ export function composeVietnameseGlyph(
   if (!entry.recipe) return { glyph: null, reason: `preset "${entry.glyphName}" has no composition recipe` };
   const map = toGlyphMap(glyphs);
   const deltas = existing ? getComponentDeltas(existing) : {};
-  const attempt = tryComposeComponents(entry.recipe, map, deltas);
+  const scales = new Map(
+    (existing?.components ?? []).map((c) => [c.base, [c.xScale ?? 1, c.yScale ?? 1] as const]),
+  );
+  scales.delete(entry.recipe.base);
+  const attempt = tryComposeComponents(entry.recipe, map, deltas, scales);
   if (!attempt.components) return { glyph: null, reason: attempt.reason ?? 'composition failed' };
 
   const lib = withDeltasInLib(existing?.lib, deltas);

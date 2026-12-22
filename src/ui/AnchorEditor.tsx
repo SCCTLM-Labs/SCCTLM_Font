@@ -272,7 +272,7 @@ export function AnchorEditor({ glyph, glyphs, busy = false, onSaveGlyph }: Ancho
           />
           <line x1={0} x2={0} y1={-(view.vbY + view.vbH)} y2={-view.vbY} stroke="#4a4a4a" strokeWidth={view.strokeWidth} />
           <g transform="scale(1,-1)">
-            {view.d && <path d={view.d} fill="#dcdcdc" fillOpacity={0.8} fillRule="evenodd" />}
+            {view.d && <path d={view.d} fill="#dcdcdc" fillOpacity={0.8} fillRule="nonzero" />}
           </g>
           {anchors.map((anchor) => {
             const active = selectedAnchor === anchor.name;

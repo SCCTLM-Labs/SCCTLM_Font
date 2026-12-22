@@ -93,11 +93,12 @@ export interface LinkResult {
  * Links a glyph only when the same base is found in every master that has it,
  * so the masters keep the same structure and stay interpolatable.
  */
-export function linkToBases(masters: readonly Glyphs[]): LinkResult {
+export function linkToBases(masters: readonly Glyphs[], only?: ReadonlySet<string>): LinkResult {
   const changed: Glyphs[] = masters.map(() => ({}));
   const linked: string[] = [];
   const skipped: string[] = [];
   for (const { glyphName } of VIETNAMESE_PRESETS) {
+    if (only && !only.has(glyphName)) continue;
     const holders = masters.map((glyphs) => glyphs[glyphName]);
     if (!holders.some((glyph) => glyph)) continue;
     if (holders.every((glyph) => !glyph || glyph.components?.length)) continue;
@@ -179,4 +180,29 @@ export function accentsFromArtboard(accents: readonly FontContour[], drawn: read
     });
     return best < 0 ? accent : free.splice(best, 1)[0];
   });
+}
+
+/** Letters that accented glyphs are built on: a plain letter, dotless i, or ơ / ư. */
+export function isBaseLetter(glyphName: string): boolean {
+  return /^([A-Za-z]|dotlessi|[OoUu]horn)$/.test(glyphName);
+}
+
+/**
+ * Run before an edited base letter is stored: accented glyphs that still hold their own copy of
+ * the OLD letter are linked to it, so they follow the new shape. `masters` must still have the
+ * old letters.
+ */
+export function linkDependents(masters: readonly Glyphs[], bases: ReadonlySet<string>): LinkResult {
+  const targets = VIETNAMESE_PRESETS.filter((entry) => baseCandidates(entry.glyphName).some((name) => bases.has(name)));
+  return linkToBases(masters, new Set(targets.map((entry) => entry.glyphName)));
+}
+
+/** Every glyph that shows one of `names` through a component, directly or through another one. */
+export function dependentsOf(glyphs: Glyphs, names: ReadonlySet<string>): string[] {
+  const uses = (glyph: UfoGlyph, depth: number): boolean =>
+    depth < 8 &&
+    (glyph.components ?? []).some((c) => names.has(c.base) || Boolean(glyphs[c.base] && uses(glyphs[c.base]!, depth + 1)));
+  return Object.values(glyphs)
+    .filter((glyph) => !names.has(glyph.name) && uses(glyph, 0))
+    .map((glyph) => glyph.name);
 }

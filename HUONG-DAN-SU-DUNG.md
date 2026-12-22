@@ -1,6 +1,18 @@
-# SCCTLM Font 0.3.0: nội dung cập nhật và hướng dẫn sử dụng
+# SCCTLM Font 0.3.1: nội dung cập nhật và hướng dẫn sử dụng
 
 ## Phần 1. Có gì mới
+
+### Mới ở bản 0.3.1
+- **Bố cục dọc** khi dock bảng hẹp ở bên trái; sửa lỗi mất menu chuột phải ở bố cục này.
+- **Sửa chữ gốc, chữ có dấu đổi theo** (ví dụ sửa `e` thì é, ê, ế, ể đổi theo).
+- **Dấu chữ hoa:** chỉnh cỡ và vị trí mọi dấu trên chữ hoa một lần.
+- **Shape chồng nhau** được tô đen và gộp làm một khi xuất OTF.
+- Nhập mã Unicode để thêm ký tự chưa có trong các bộ sẵn.
+- Nút **VI / EN** đổi ngôn ngữ (mới dịch một phần).
+
+Bản 0.3.1 đã qua kiểm tra kiểu, 232 bài test giao diện, 35 bài test trình xuất font và build. Các mục mới **chưa được thử trong Illustrator**, nên sao lưu dự án trước khi dùng.
+
+Các mục dưới đây là của bản 0.3.0.
 
 ### Giao diện
 - Giao diện mới màu đen, đỏ, trắng, chữ Inter.
@@ -34,7 +46,7 @@
 - Chọn thư mục khi lưu lần đầu; lần sau **Lưu** ghi thẳng vào đó. Mở extension lại thì dự án gần nhất tự mở.
 - Xóa chữ bằng chuột phải hoặc phím Delete, có hỏi lại và sao lưu trước.
 - Khi bảng extension đang được chọn, phím tắt thuộc về bảng; bấm lại vào vùng vẽ thì trở về Illustrator.
-- Nút **Cập nhật** luôn nằm trên thanh đầu bảng; bấm một lần là cài bản mới nếu có.
+- Nút **Cập nhật** luôn nằm cạnh tên phần mềm; bấm một lần là cài bản mới nếu có.
 
 ### Tình trạng kiểm thử
 Bản này đã qua kiểm tra kiểu, 207 bài test tự động và build.
@@ -99,6 +111,16 @@ Chế độ này cho Illustrator chạy mọi extension chưa ký trên máy, ch
 
 Tự đồng bộ chỉ chạy khi bảng SCCTLM Font đang mở và file thuộc master đang chọn. Nếu không thấy cập nhật, bấm **Đọc file**.
 
+### Shape chồng nhau
+
+Bạn có thể giữ các nét của một chữ thành nhiều shape rời, chồng lên nhau, để dễ chỉnh. Phần chồng được tô đen. Khi xuất OTF, các shape được gộp thành một đường viền; file `.ai` và dự án vẫn giữ chúng tách rời. Variable font giữ nguyên các shape chồng (vẫn hiện liền, đen).
+
+Shape nằm **trọn** bên trong shape khác được hiểu là lỗ (ruột chữ). Chữ đã lấy vào từ trước mà chỗ chồng còn bị trắng: bấm **Đọc file và xem thử** để lấy lại.
+
+### Bảng hẹp (dock bên trái)
+
+Khi bảng hẹp, tab Vẽ chữ chuyển sang bố cục dọc: bộ chữ xếp thành hàng nút, lưới chữ ở giữa, các nút làm việc ghim ở đáy. Nút **Thêm** chứa các mục ít dùng. Muốn dùng Công cụ nâng cao thì kéo bảng rộng ra.
+
 ### Ký tự thay thế
 
 Chuột phải vào một chữ đã vẽ > **Thêm ký tự thay thế**. Phần mềm chép chữ đó thành một ô mới (ví dụ `a.ss01`) để bạn vẽ kiểu khác. Các chữ cùng đuôi `.ss01` hợp thành Stylistic Set 1, nên bộ chữ hoa thứ hai bật được một lần cho cả bộ. Trong Illustrator: panel **OpenType** hoặc **Glyphs**.
@@ -122,6 +144,21 @@ Chọn nét trong Illustrator, rồi dùng **Gán từ AI** cho một chữ, ho�
 2. Trong tab **Vẽ chữ**, mở **Dấu Việt**, chọn một dấu, bấm **Tạo 134 chữ Tiếng Việt**.
 3. Muốn sửa một dấu: chọn dấu, bấm **Mở trong Illustrator**, sửa, rồi **Đồng bộ dấu này sang chữ khác**. Sau đó chỉnh lại từng chữ nếu cần.
 4. Dùng **Kiểm tra chữ còn thiếu** ở tab Vẽ chữ.
+
+### Dấu chữ hoa
+
+Ở màn hình **Dấu Việt**, mục **Dấu chữ hoa** (chữ thường và dấu rời không đổi):
+
+- **Cỡ dấu**: kéo thanh 50–150%. Chỗ dấu tiếp xúc với chữ giữ nguyên khoảng cách.
+- **4 nút mũi tên**: dời mọi dấu trên chữ hoa, mỗi lần 5 đơn vị (giữ Shift: 1 đơn vị). Dấu nặng chỉ dời khi bật **Dời cả dấu nặng**.
+- Mặc định bỏ qua các chữ **Ơ, Ư** vì râu dính liền thân chữ. Bật **Chỉnh cả dấu thanh trên Ơ, Ư** để chỉnh dấu thanh của Ớ, Ứ…; râu luôn giữ nguyên.
+- Xem trước rồi bấm **Áp dụng cho chữ hoa**. Phần mềm vẽ lại artboard, sau đó bạn vẫn chỉnh tay từng chữ được.
+
+Số liệu tính so với hiện tại, nên áp dụng hai lần sẽ cộng dồn. Chỉ áp dụng cho master đang chọn. Dấu dính liền vào thân chữ thì không tách được và được giữ nguyên.
+
+### Sửa chữ gốc, chữ có dấu đổi theo
+
+Sửa một chữ gốc (ví dụ **e**) trong file `.ai` rồi lưu: các chữ có dấu của nó (é, ê, ế, ể…) tự đổi theo, nét dấu giữ nguyên, artboard của chúng được vẽ lại. Chữ nào có phần thân đã khác chữ gốc từ trước thì không tự nối được và được liệt kê trong cảnh báo; râu ơ, ư dính liền thân nên sửa **o**, **u** không kéo theo ơ, ư.
 
 ### Bước 5. Spacing và kerning
 1. Vào tab **Kern**, gõ chuỗi chữ cần soi.
@@ -154,12 +191,12 @@ Trên macOS dùng phím **⌘** thay cho Ctrl, và phím **delete** để xóa c
 ## Phần 4. Cập nhật và phát hành
 
 ### Người dùng
-Bấm nút **Cập nhật** trên thanh đầu bảng: phần mềm kiểm tra, tải và cài bản mới trong một lần bấm (nếu đang có chữ, nó hỏi lại trước khi tải lại bảng). Khi có bản mới, nút chuyển đỏ và ghi số bản. Nút này chỉ hoạt động khi kho phát hành là **công khai** và đã được khai báo trong bản cài.
+Đổi ngôn ngữ bằng nút **VI / EN** cạnh tên phần mềm (hiện mới dịch thanh đầu bảng và màn hình Vẽ chữ). Bấm nút **Cập nhật** cũng ở đó: phần mềm kiểm tra, tải và cài bản mới trong một lần bấm (nếu đang có chữ, nó hỏi lại trước khi tải lại bảng). Khi có bản mới, nút chuyển đỏ và ghi số bản. Nút này chỉ hoạt động khi kho phát hành là **công khai** và đã được khai báo trong bản cài.
 
 ### Người phát hành
 1. Điền `"updateRepo": "chủ-kho/tên-kho"` trong `package.json`.
-2. Chạy `pwsh -File scripts/make-release.ps1 -Version 0.3.0` (đổi số theo bản mới).
-3. Tạo GitHub Release với tag `v0.3.0`, đính kèm `release/SCCTLM_Font.zip`.
+2. Chạy `pwsh -File scripts/make-release.ps1 -Version 0.3.1` (đổi số theo bản mới).
+3. Tạo GitHub Release với tag `v0.3.1`, đính kèm `release/SCCTLM_Font.zip`.
 
 ## Phần 5. Sao lưu và xử lý lỗi
 - Extension sao lưu vào thư mục `backups` trong dự án trước các thao tác lớn.

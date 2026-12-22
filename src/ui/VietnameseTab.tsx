@@ -2,6 +2,7 @@ import { isDeleteKey } from '../bridge/platform';
 // "Dấu Việt" tab: pick a mark, see every letter that uses it, fix one and sync the rest.
 
 import { useMemo, useState, type ReactNode } from 'react';
+import { adjustUpperMarks, type MarkAdjust } from '../core/mark-scale';
 import { syncableMark } from '../core/mark-sync';
 import type { UfoGlyph } from '../core/types';
 import { VIETNAMESE_PRESETS, type UnicodePresetEntry } from '../data/unicode-presets';
@@ -16,6 +17,8 @@ interface Props {
   onSelectGlyph(glyphName: string): void;
   onOpenArtboard(glyphName: string): void;
   onSyncMark(glyphName: string): void;
+  /** Resize or move the accents of the capitals, relative to where they are now. */
+  onAdjustUpperMarks(adjust: MarkAdjust): void;
   onGenerate(): void;
   onLinkBases(): void;
   onDeleteGlyph(glyphName: string): void;
@@ -35,16 +38,43 @@ function Letter(props: {
   return (
     <svg viewBox={preview.viewBox} preserveAspectRatio="xMidYMid meet">
       <g transform="scale(1,-1)">
-        <path d={preview.d} fill="currentColor" fillRule="evenodd" />
+        <path d={preview.d} fill="currentColor" fillRule="nonzero" />
       </g>
     </svg>
   );
 }
 
 export function VietnameseTab(props: Props) {
-  const { mark, sidebar, glyphs, busy, onSelectGlyph, onOpenArtboard, onSyncMark, onGenerate, onLinkBases, onDeleteGlyph, children } = props;
+  const { mark, sidebar, glyphs, busy, onSelectGlyph, onOpenArtboard, onSyncMark, onAdjustUpperMarks, onGenerate, onLinkBases, onDeleteGlyph, children } = props;
   const [picked, setPicked] = useState<string | null>(null);
   const frame = useMemo(() => previewFrame(glyphs), [glyphs]);
+  const [percent, setPercent] = useState(100);
+  const [move, setMove] = useState({ x: 0, y: 0 });
+  const [moveDot, setMoveDot] = useState(false);
+  const [hornLetters, setHornLetters] = useState(false);
+  const adjust = useMemo(
+    () => ({ scale: percent / 100, dx: move.x, dy: move.y, moveDot, hornLetters }),
+    [percent, move, moveDot, hornLetters],
+  );
+  const adjusted = useMemo(() => adjustUpperMarks(glyphs, adjust).updated, [glyphs, adjust]);
+  const reset = () => {
+    setPercent(100);
+    setMove({ x: 0, y: 0 });
+  };
+  const arrow = (label: string, x: number, y: number, title: string, place: string) => (
+    <button
+      type="button"
+      className={`btn vi-arrow ${place}`}
+      title={`${title} (giữ Shift: bước 1)`}
+      aria-label={title}
+      onClick={(e) => {
+        const step = e.shiftKey ? 1 : 5;
+        setMove((now) => ({ x: now.x + x * step, y: now.y + y * step }));
+      }}
+    >
+      {label}
+    </button>
+  );
 
   const letters = VIETNAMESE_PRESETS.filter((entry) => entry.recipe?.marks.includes(mark));
   // The accent itself and the bare letters, so their anchors stay reachable.
@@ -56,6 +86,11 @@ export function VietnameseTab(props: Props) {
     picked && names.includes(picked) ? picked : (letters.find(usable)?.glyphName ?? letters[0]?.glyphName ?? mark);
   const charOf = (name: string) => VIETNAMESE_PRESETS.find((entry) => entry.glyphName === name)?.char ?? name;
   const canSync = syncableMark(selected) === mark && Boolean(glyphs[selected]);
+
+  // Capital shown in the size preview: the selected one, else the first that uses this mark.
+  const capital = [selected, ...letters.map((entry) => entry.glyphName)].find(
+    (name) => /^[A-Z]/.test(name) && glyphs[name] && letters.some((entry) => entry.glyphName === name),
+  );
 
   const pick = (name: string) => {
     setPicked(name);
@@ -121,6 +156,61 @@ export function VietnameseTab(props: Props) {
             Đồng bộ dấu này sang chữ khác
           </button>
         </div>
+        {capital && (
+          <div className="sc-card">
+            <h2 className="sc-card-title">Dấu chữ hoa</h2>
+            <div className="ug-big vi-big">
+              <Letter
+                frame={frame}
+                glyph={adjusted.find((g) => g.name === capital) ?? glyphs[capital]}
+                glyphs={glyphs}
+                char={charOf(capital)}
+              />
+            </div>
+            <label className="vi-size">
+              <span>Cỡ dấu</span>
+              <input type="range" min={50} max={150} step={1} value={percent} onChange={(e) => setPercent(Number(e.target.value))} />
+              <b>{percent}%</b>
+            </label>
+            <div className="vi-move">
+              <div className="vi-pad">
+                {arrow('↑', 0, 1, 'Dời dấu lên', 'up')}
+                {arrow('←', -1, 0, 'Dời dấu sang trái', 'left')}
+                {arrow('→', 1, 0, 'Dời dấu sang phải', 'right')}
+                {arrow('↓', 0, -1, 'Dời dấu xuống', 'down')}
+              </div>
+              <div className="vi-offset">
+                <span>Ngang <b>{move.x}</b></span>
+                <span>Dọc <b>{move.y}</b></span>
+                <button type="button" className="btn" disabled={percent === 100 && !move.x && !move.y} onClick={reset}>
+                  Đặt lại
+                </button>
+              </div>
+            </div>
+            <label className="vi-check">
+              <input type="checkbox" checked={moveDot} onChange={(e) => setMoveDot(e.target.checked)} />
+              <span>Dời cả dấu nặng</span>
+            </label>
+            <label className="vi-check">
+              <input type="checkbox" checked={hornLetters} onChange={(e) => setHornLetters(e.target.checked)} />
+              <span>Chỉnh cả dấu thanh trên Ơ, Ư (râu giữ nguyên)</span>
+            </label>
+            <p className="muted fs-xs" style={{ margin: 0 }}>
+              So với hiện tại, áp dụng cho chữ hoa có dấu của master đang chọn. Sau đó vẫn chỉnh tay từng chữ được.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || adjusted.length === 0}
+              onClick={() => {
+                onAdjustUpperMarks(adjust);
+                reset();
+              }}
+            >
+              Áp dụng cho chữ hoa
+            </button>
+          </div>
+        )}
         <div className="sc-card">
           <h2 className="sc-card-title">Tạo chữ có dấu</h2>
           <button type="button" className="btn" disabled={busy} onClick={onGenerate}>
