@@ -25,6 +25,11 @@ export interface GuideMetricValues {
 
 export interface UnicodeGridProps {
   glyphs: Record<string, UfoGlyph>;
+  /** Why a glyph does not interpolate yet, by name; null with a single master. */
+  mismatches?: Record<string, string[]> | null;
+  /** Mismatched glyphs that Auto-Fix can work on. */
+  fixable?: readonly string[];
+  onFixGlyph?(glyphName: string): void;
   busy?: boolean;
   onAssignCell(entry: UnicodePresetEntry): void;
   onBatchAssign(sequence: string): void;
@@ -230,6 +235,9 @@ function displayChar(entry: UnicodePresetEntry): string {
 
 export function UnicodeGrid({
   glyphs,
+  mismatches = null,
+  fixable,
+  onFixGlyph,
   busy = false,
   onAssignCell,
   onBatchAssign,
@@ -548,6 +556,11 @@ export function UnicodeGrid({
                     >
                       <div className="ug-cell-top">
                         <span className="ug-cell-char">{displayChar(entry)}</span>
+                        {glyph && mismatches?.[entry.glyphName] && (
+                          <span className="ug-nomatch" title={`Variable chưa khớp\n${mismatches[entry.glyphName]!.join('\n')}`}>
+                            ≠
+                          </span>
+                        )}
                         <span className={STATUS_DOT[status]} aria-label={STATUS_LABEL[status]} />
                       </div>
                       <div className="ug-cell-preview">
@@ -613,6 +626,22 @@ export function UnicodeGrid({
                 </div>
                 <span className={STATUS_DOT[selectedStatus]} />
               </div>
+              {mismatches && selectedGlyph && (
+                <div className={`ug-match ${mismatches[selectedEntry.glyphName] ? 'bad' : ''}`} role="status">
+                  <b>{mismatches[selectedEntry.glyphName] ? '✗ Variable chưa khớp' : '✓ Variable đã khớp'}</b>
+                  {mismatches[selectedEntry.glyphName]?.slice(0, 6).map((line) => <div key={line}>{line}</div>)}
+                  {onFixGlyph && fixable?.includes(selectedEntry.glyphName) && (
+                    <button
+                      type="button"
+                      className="btn btn-amber btn-sm ug-fix"
+                      disabled={busy}
+                      onClick={() => onFixGlyph(selectedEntry.glyphName)}
+                    >
+                      Auto-Fix chữ này
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="sc-row sc-row-tight">
                 <button
                   type="button"

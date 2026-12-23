@@ -1106,6 +1106,33 @@ def _variable_summary(ttf: Any, name_table: Any) -> dict[str, Any]:
     return result
 
 
+def limit_axes_to_masters(data: DesignSpaceData, warnings: list[str]) -> None:
+    """Shrinks every axis to the range the masters cover, so the slider cannot run past them.
+
+    An axis the masters do not vary on is left as it is.
+    """
+    for axis in data.axes:
+        values = [source.location.get(axis.name, axis.default) for source in data.sources]
+        low, high = min(values), max(values)
+        if not low < high or (low == axis.minimum and high == axis.maximum):
+            continue
+        warnings.append(f"Trục {axis.tag} được giới hạn từ {low:g} đến {high:g}, đúng bằng các master.")
+        axis.minimum, axis.maximum = low, high
+        axis.default = min(high, max(low, axis.default))
+    inside = [
+        instance
+        for instance in data.instances
+        if all(
+            axis.minimum <= instance.location.get(axis.name, axis.default) <= axis.maximum
+            for axis in data.axes
+        )
+    ]
+    for instance in data.instances:
+        if instance not in inside:
+            warnings.append(f"Bỏ instance {instance.style_name!r} vì nằm ngoài phạm vi các master.")
+    data.instances[:] = inside
+
+
 def compile_variable(
     designspace_path: str | Path,
     out_path: str | Path,
@@ -1137,6 +1164,7 @@ def compile_variable(
 
     with tempfile.TemporaryDirectory(prefix="scctlm-font-variable-") as tmp:
         work_dir = Path(tmp)
+        limit_axes_to_masters(data, warnings)
         sources, synthesized = _ensure_default_source(data, work_dir, warnings)
         doc, loaded_fonts = _prepare_loaded_document(data, sources, args=args, warnings=warnings)
         combined_metrics = _combined_vietnamese_metrics(loaded_fonts)

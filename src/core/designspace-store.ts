@@ -72,6 +72,23 @@ export const DEFAULT_WEIGHT_AXIS: DesignAxis = {
   max: 900,
 };
 
+/**
+ * Shrinks every axis to the range the masters really cover, so the slider of the exported variable
+ * font stops at the lightest and the heaviest drawing. An axis the masters do not vary on is kept.
+ */
+export function limitAxesToMasters(
+  axes: readonly DesignAxis[],
+  masters: readonly { location: Record<string, number> }[],
+): DesignAxis[] {
+  return axes.map((axis) => {
+    const values = masters.map((master) => master.location[axis.tag] ?? axis.default);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    if (!(min < max)) return { ...axis };
+    return { ...axis, min, default: Math.min(max, Math.max(min, axis.default)), max };
+  });
+}
+
 export const AXIS_PRESETS: DesignAxis[] = [
   { tag: 'wght', name: 'Weight', min: 100, default: 400, max: 900 },
   { tag: 'wdth', name: 'Width', min: 75, default: 100, max: 125 },

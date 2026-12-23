@@ -47,6 +47,7 @@ import type { ReadGlyphArtboardsResult } from './bridge/cep-client';
 import { getUnicodePresetsForCategory , type UnicodeCategoryId } from './data/unicode-presets';
 import {
   DEFAULT_WEIGHT_AXIS,
+  limitAxesToMasters,
   defaultLocation,
   isLocationAtDefault,
   readDesignSpace,
@@ -58,6 +59,7 @@ import {
 } from './core/designspace-store';
 import {
   CompatibilityFixer,
+  autoFixWorkspaceState,
   buildMismatchHighlightPayload,
   checkCompatibility,
   type CompatibilityFixResult,
@@ -65,6 +67,7 @@ import {
   type MasterWorkspaceState,
   type FixerPersistChanges,
 } from './core/compatibility-checker';
+import { keepContourOrder, matchGlyph, matchSummary } from './core/variable-match';
 import type { GroupsMap, KerningMap } from './core/glyph-layout';
 import { KerningStore, type KerningState, type MetricField } from './core/kerning-store';
 import { UfoStore } from './core/ufo-store';
@@ -580,6 +583,15 @@ export function App() {
     return () => clearTimeout(timer);
   }, [masterSnapshots]);
 
+  // Why each glyph that cannot interpolate yet does not; null while there is only one master.
+  const mismatches = useMemo(() => {
+    if (!compatibilityReport) return null;
+    const masters = captureMasters();
+    return Object.fromEntries(
+      compatibilityReport.incompatibleGlyphs.map((name) => [name, matchGlyph(name, masters).details]),
+    );
+  }, [compatibilityReport, captureMasters]);
+
   const fixerRef = useRef<CompatibilityFixer | null>(null);
   const applyWorkspaceStateRef = useRef<(next: MasterWorkspaceState) => void>(() => undefined);
   const persistFixerChangesRef = useRef<(changes: FixerPersistChanges) => Promise<void>>(
@@ -683,6 +695,7 @@ export function App() {
     },
     [runFixerAction],
   );
+  /** Auto-Fix for one glyph from the Draw tab, saying straight away whether it now matches. */
   const handleDecomposeAll = useCallback(
     (glyphName: string) => {
       void runFixerAction((fixer) => fixer.decomposeInAllMasters(glyphName));
@@ -1273,7 +1286,8 @@ export function App() {
 
   const variableConfig = useMemo<ProofingVariableConfig>(
     () => ({
-      axes: designAxes,
+      // The preview slider stops where the exported font's will.
+      axes: limitAxesToMasters(designAxes, masterSnapshots),
       masters: masterSnapshots.map((master) => ({
         name: master.name,
         location: master.location,
@@ -1563,7 +1577,7 @@ export function App() {
         const existing = glyphs[built.glyph.name];
         if (existing && isLinkedGlyph(existing)) {
           // The letter follows its base glyph; only the accent is read from this artboard.
-          const accents = accentsFromArtboard(existing.contours, built.glyph.contours);
+          const accents = keepContourOrder(existing.contours, accentsFromArtboard(existing.contours, built.glyph.contours));
           if (sameOutline(existing.contours, accents)) unchanged++;
           else changed.push({ ...existing, contours: accents });
           continue;
@@ -1576,9 +1590,11 @@ export function App() {
           unchanged++;
           continue;
         }
+        if (existing) built.glyph.contours = keepContourOrder(existing.contours, built.glyph.contours);
         changed.push(built.glyph);
       }
       let synced = '';
+      let matching = '';
       if (changed.length > 0) {
         // One safety copy per session before the automatic updates start.
         if (only && !autoBackedUp.current) {
@@ -1613,6 +1629,14 @@ export function App() {
         }
         const list = followBaseWidths(glyphs, edits);
         await persistGlyphs(list);
+        // Say straight away whether what was just edited still interpolates.
+        const updated = { ...glyphs, ...glyphMapFromList(list) };
+        matching = matchSummary(
+          list.map((g) => g.name),
+          captureMasters().map((master) =>
+            master.name === activeMasterNameRef.current ? { name: master.name, glyphs: updated } : master,
+          ),
+        );
         updateGlyphs((prev) => ({ ...prev, ...glyphMapFromList(list) }));
         if (bases.size > 0) {
           const next = { ...glyphs, ...glyphMapFromList(list) };
@@ -1643,7 +1667,7 @@ export function App() {
       }
       setStatus({
         kind: 'info',
-        message: `${only ? 'Tự đồng bộ. ' : ''}Đọc ${res.artboards.length} artboard: cập nhật ${changed.length} glyph, ${unchanged} không đổi, ${empty} trống.${saved ? ' Đã lưu dự án.' : ''}${synced}`,
+        message: `${only ? 'Tự đồng bộ. ' : ''}Đọc ${res.artboards.length} artboard: cập nhật ${changed.length} glyph, ${unchanged} không đổi, ${empty} trống.${saved ? ' Đã lưu dự án.' : ''}${synced}${matching}`,
       });
       if (showPreview) setActiveTab('proofing');
     });
@@ -1721,6 +1745,25 @@ export function App() {
       return 0;
     }
   };
+
+  /** Auto-Fix for one glyph from the Draw tab: the artboard is redrawn and the result reported. */
+  const handleFixGlyph = (glyphName: string) =>
+    run(async () => {
+      const fixer = fixerRef.current;
+      if (!fixer) return;
+      // Worked out beforehand: the screen has not re-rendered when the fixer returns.
+      const after = autoFixWorkspaceState({ masters: captureMasters() }, { glyphNames: [glyphName] });
+      const result = await fixer.applyAutoFix({ glyphNames: [glyphName] });
+      refreshFixerFlags();
+      let lead = `Auto-Fix không đổi gì ở ${glyphName}.`;
+      if (result.changed) {
+        const map = after.masters.find((master) => master.name === activeMasterNameRef.current)?.glyphs;
+        const glyph = map?.[glyphName];
+        const redrawn = map && glyph ? await redrawArtboards([glyph], map) : 0;
+        lead = `Đã Auto-Fix ${glyphName}${redrawn > 0 ? ', vẽ lại artboard' : ''}.`;
+      }
+      setStatus({ kind: 'info', message: `${lead}${matchSummary([glyphName], after.masters)}` });
+    });
 
   /** Lists preset characters the active master lacks, and glyphs identical in every master. */
   const handleCheckMissing = () => {
@@ -2623,6 +2666,9 @@ export function App() {
                 <SetSidebar category={category} mark={null} onCategory={pickCategory} onMark={(id) => { setMark(id); setActiveTab('vi'); }} />
               }
               glyphs={glyphs}
+              mismatches={mismatches}
+              fixable={compatibilityReport?.incompatibleGlyphs.filter((name) => compatibilityReport.glyphs[name]?.fixable.autoFix)}
+              onFixGlyph={handleFixGlyph}
               busy={busy}
               onAssignCell={handleAssignCell}
               onBatchAssign={handleBatchAssign}

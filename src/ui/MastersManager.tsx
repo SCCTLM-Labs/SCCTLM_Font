@@ -4,6 +4,7 @@ import {
   AXIS_PRESETS,
   AXIS_TAG_RE,
   defaultLocation,
+  limitAxesToMasters,
   type DesignAxis,
   type DesignInstance,
 } from '../core/designspace-store';
@@ -348,6 +349,15 @@ export function MastersManager({
             </button>
           </div>
         ))}
+        {limitAxesToMasters(axes, masters).map((limited, index) => {
+          const axis = axes[index]!;
+          if (limited.min === axis.min && limited.max === axis.max) return null;
+          return (
+            <p key={axis.tag} className="mm-note">
+              Font xuất ra: thanh {axis.name} chỉ kéo từ {limited.min} đến {limited.max}, đúng bằng các master.
+            </p>
+          );
+        })}
         <hr className="mm-divider" />
         <div className="mm-axis-row">
           <label className="field">

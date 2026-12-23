@@ -2601,3 +2601,10 @@ input[type='range'] { accent-color: var(--red); }
 .vi-offset { display: flex; flex-direction: column; gap: 4px; font-variant-numeric: tabular-nums; }
 .vi-check { display: flex; align-items: center; gap: 6px; }
 .vi-check input { accent-color: var(--red); }
+
+/* Whether a glyph interpolates between the masters. */
+.ug-nomatch { margin-left: auto; margin-right: 4px; color: #ffb020; font-weight: 700; line-height: 1; }
+.ug-match { font-size: 11px; line-height: 1.45; padding: 6px 8px; border-radius: 6px; border: 1px solid rgba(70, 200, 120, 0.45); color: var(--green-text); }
+.ug-match.bad { border-color: rgba(255, 176, 32, 0.55); color: #ffb020; }
+.ug-match div { color: #ddd; }
+.ug-match .ug-fix { display: block; width: 100%; margin-top: 6px; }

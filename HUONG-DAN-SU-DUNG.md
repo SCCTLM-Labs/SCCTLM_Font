@@ -9,6 +9,7 @@
 - **Shape chồng nhau** được tô đen và gộp làm một khi xuất OTF.
 - Nhập mã Unicode để thêm ký tự chưa có trong các bộ sẵn.
 - Nút **VI / EN** đổi ngôn ngữ (mới dịch một phần).
+- Trục variable font được giới hạn theo các master; báo chữ nào chưa khớp và lệch ở đâu.
 
 Bản 0.3.1 đã qua kiểm tra kiểu, 232 bài test giao diện, 35 bài test trình xuất font và build. Các mục mới **chưa được thử trong Illustrator**, nên sao lưu dự án trước khi dùng.
 
@@ -173,6 +174,13 @@ Thanh xem trước Variable tự theo master đang chọn. Khi kéo sang độ �
 2. Xem **Tương thích điểm**. Mỗi chữ ở các master phải cùng số contour, cùng số điểm và cùng thứ tự.
 3. Chữ thiếu thì dùng **Chép sang…** rồi sửa nét. Chữ lệch điểm thì bấm **Tự sửa lỗi điểm (Auto-Fix)**: nó sắp lại thứ tự nét, điểm bắt đầu và bỏ điểm thừa nằm trên cạnh thẳng, không làm đổi hình. Lỗi còn lại phải sửa tay.
 4. Bấm **Kiểm tra lại** để đọc lại dự án. Bấm **Lưu** trước đó.
+
+### Variable: phạm vi thanh kéo và kiểm tra khớp nét
+
+- Thanh kéo của variable font (cả khi xem thử trong bảng) chỉ chạy từ master nhẹ nhất đến master nặng nhất, dù trục trong tab Master đặt rộng hơn.
+- Khi có từ hai master, ô chữ chưa khớp có dấu **≠** màu vàng. Chọn ô đó để xem lệch ở nét nào, mỗi master bao nhiêu điểm. Lỗi tự sửa được thì có nút **Auto-Fix chữ này** ngay dưới đó, nút này cũng vẽ lại artboard của chữ ở master đang chọn (chỗ sửa chưa lưu trên artboard đó sẽ bị thay); nếu sau này sửa lại chữ trong `.ai` và nó báo lệch, bấm lại nút này.
+- Đọc file `.ai` giữ nguyên thứ tự nét đã có của chữ, dù Illustrator xếp các nét theo kiểu khác (khi số nét không đổi).
+- Sau khi lưu file `.ai` hoặc bấm **Đọc file**, dòng trạng thái báo ngay chữ vừa sửa **đã khớp ✓** hay **CHƯA khớp ✗**.
 
 ### Bước 7. Xuất font
 Bấm **Xuất font**, chọn **OTF tĩnh**, family hoặc **Variable Font**, chạy kiểm tra trước rồi xuất. Khi đang thử, bật **Bản test nhanh (Dev)** để tránh Illustrator giữ font cũ.

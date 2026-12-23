@@ -240,7 +240,8 @@ def test_two_master_light_bold_synthesizes_regular_default(tmp_path: Path) -> No
     assert "HVAR" in vf
     assert "CFF2" not in vf
     axes = [(axis.axisTag, axis.minValue, axis.defaultValue, axis.maxValue) for axis in vf["fvar"].axes]
-    assert axes == [("wght", 100.0, 400.0, 900.0)]
+    # The slider stops at the lightest and heaviest master.
+    assert axes == [("wght", 300.0, 400.0, 700.0)]
     instances = {
         vf["name"].getDebugName(inst.subfamilyNameID): dict(inst.coordinates)
         for inst in vf["fvar"].instances
@@ -332,7 +333,8 @@ def test_compile_variable_emits_valid_ttf_and_optional_cff2(tmp_path: Path) -> N
     assert "gvar" not in cff2
     assert "glyf" not in cff2
     axes = [(axis.axisTag, axis.minValue, axis.defaultValue, axis.maxValue) for axis in cff2["fvar"].axes]
-    assert axes == [("wght", 100.0, 400.0, 900.0)]
+    # The slider stops at the lightest and heaviest master.
+    assert axes == [("wght", 300.0, 400.0, 700.0)]
     assert cff2["OS/2"].usWinAscent >= 1170
     assert result["cff2"]["hasCFF2"] is True
     assert result["cff2"]["hasGvar"] is False
@@ -464,3 +466,28 @@ def test_designspace_symlink_escape_rejected(tmp_path: Path) -> None:
         var_compile.read_designspace(ds, project)
     assert exc_info.value.code == "PATH_CONTAINMENT"
     assert "Symlink escapes project root" in str(exc_info.value) or "path" in str(exc_info.value).lower()
+
+
+def test_axes_are_limited_to_the_range_of_the_masters() -> None:
+    def source(value: float) -> var_compile.DesignSource:
+        return var_compile.DesignSource(
+            name=str(value), family_name="F", style_name=str(value),
+            location={"Weight": value}, filename="x.ufo", path=Path("x.ufo"),
+        )
+
+    data = var_compile.DesignSpaceData(
+        path=Path("f.designspace"),
+        project_root=Path("."),
+        axes=[var_compile.DesignAxis("wght", "Weight", 100, 400, 900)],
+        sources=[source(300), source(700)],
+        instances=[
+            var_compile.DesignInstance("Light", "F", "Light", {"Weight": 300}),
+            var_compile.DesignInstance("Black", "F", "Black", {"Weight": 900}),
+        ],
+    )
+    warnings: list[str] = []
+    var_compile.limit_axes_to_masters(data, warnings)
+
+    assert (data.axes[0].minimum, data.axes[0].default, data.axes[0].maximum) == (300, 400, 700)
+    assert [instance.name for instance in data.instances] == ["Light"]
+    assert len(warnings) == 2
