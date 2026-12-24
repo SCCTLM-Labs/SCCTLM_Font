@@ -2608,3 +2608,7 @@ input[type='range'] { accent-color: var(--red); }
 .ug-match.bad { border-color: rgba(255, 176, 32, 0.55); color: #ffb020; }
 .ug-match div { color: #ddd; }
 .ug-match .ug-fix { display: block; width: 100%; margin-top: 6px; }
+
+.export-path { display: flex; gap: 6px; align-items: center; }
+.export-path input { flex: 1; min-width: 0; }
+.export-path .btn { flex: none; }

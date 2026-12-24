@@ -7,6 +7,7 @@ import {
   type ContourInfo,
   type MasterFontData,
 } from './compatibility-checker';
+import { balancePoints } from './redundant-points';
 import type { FontContour } from './types';
 
 export interface GlyphMatch {
@@ -84,7 +85,11 @@ export function matchGlyph(glyphName: string, masters: readonly MasterFontData[]
         const a = shapeOf(info);
         const b = shapeOf(target);
         const where = `Nét ${index + 1}${placeOf(info, base)}`;
-        if (a.points !== b.points) {
+        const [x, y] = balancePoints(first.glyph.contours[index]!, other.glyph.contours[mapping[index]!]!);
+        if (a.points !== b.points && x.points.length === y.points.length) {
+          const [name, extra] = a.points > b.points ? [first.name, a.points - b.points] : [other.name, b.points - a.points];
+          details.push(`${where}: ${name} có ${extra} điểm thừa nằm giữa cạnh thẳng, bấm Auto-Fix.`);
+        } else if (a.points !== b.points) {
           details.push(`${where}: ${first.name} ${a.points} điểm, ${other.name} ${b.points} điểm.`);
         } else if (a.curves !== b.curves) {
           details.push(`${where}: ${first.name} ${a.curves} đoạn cong, ${other.name} ${b.curves} đoạn cong.`);

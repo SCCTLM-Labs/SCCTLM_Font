@@ -21,8 +21,12 @@ export function setFileOf(glyphName: string): string {
   return SET_FILES[getPresetByGlyphName(name)?.category ?? 'custom'];
 }
 
+export function masterFolderName(master: string): string {
+  return master.replace(/[\\/:*?"<>|]/g, '_').trim() || 'Master';
+}
+
 function masterFolder(root: string, master: string): { folder: string; name: string } {
-  const name = master.replace(/[\\/:*?"<>|]/g, '_').trim() || 'Master';
+  const name = masterFolderName(master);
   return { folder: `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/artboards/${name}`, name };
 }
 

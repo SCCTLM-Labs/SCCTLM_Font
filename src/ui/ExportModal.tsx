@@ -11,6 +11,7 @@ import { createOsActions, type OsActions } from '../bridge/os-actions';
 import { flattenGlyphContours } from '../core/diacritic-composer';
 import { outlineBounds } from '../core/glyph-layout';
 import type { DesignAxis, DesignInstance } from '../core/designspace-store';
+import { pickFile, pickFolder } from '../bridge/project-location';
 import type { FontInfo, UfoGlyph } from '../core/types';
 
 export type ExportMode = 'static' | 'family' | 'variable';
@@ -133,6 +134,43 @@ function joinLocal(base: string, part: string): string {
   if (!base) return part;
   const separator = base.includes('\\') || /^[A-Za-z]:/.test(base) ? '\\' : '/';
   return `${base.replace(/[\\/]+$/, '')}${separator}${part}`;
+}
+
+function baseNameOf(path: string): string {
+  return path.replace(/^.*[\\/]/, '');
+}
+
+/** The dialog answers with forward slashes on Windows; show paths the way Explorer does. */
+function nativePath(path: string): string {
+  return /^[A-Za-z]:/.test(path) ? path.replace(/\//g, '\\') : path;
+}
+
+/** A path box with a button that opens the system dialog, so nothing has to be copied by hand. */
+function PathField(props: {
+  label: string;
+  value: string;
+  className: string;
+  onType(next: string): void;
+  onBrowse(): void;
+}) {
+  return (
+    <div className="field">
+      <span className="field-label">{props.label}</span>
+      <div className="export-path">
+        <input
+          value={props.value}
+          onChange={(e) => props.onType(e.target.value)}
+          spellCheck={false}
+          title={props.value}
+          aria-label={props.label}
+          className={props.className}
+        />
+        <button type="button" className="btn btn-sm" onClick={props.onBrowse}>
+          Chọn…
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function defaultOutputDir(workspacePath: string): string {
@@ -370,6 +408,18 @@ export function ExportModal({
     setLastVariableResult(null);
     setLastOutputPaths([]);
   }, [open, fontInfo, workspacePath, designSpacePath]);
+
+  /** Runs a system dialog and hands over the choice; cancelling changes nothing. */
+  const browse = (pick: () => string | null, use: (path: string) => void) => {
+    try {
+      const chosen = pick();
+      if (chosen) use(nativePath(chosen));
+    } catch (error) {
+      setActionStatus({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+    }
+  };
+  const browseFolder = (title: string, start: string, use: (folder: string) => void) =>
+    browse(() => pickFolder(title, start), use);
 
   // Keep the auto-computed output paths in sync until the user edits them manually.
   useEffect(() => {
@@ -987,68 +1037,74 @@ export function ExportModal({
           </div>
           {mode === 'static' ? (
             <>
-              <label className="field">
-                <span className="field-label">Thư mục dự án UFO v3 (.scctlm)</span>
-                <input
-                  value={ufoPath}
-                  onChange={(e) => setUfoPath(e.target.value)}
-                  spellCheck={false}
-                  className={`${inputClass} sc-mono`}
-                />
-              </label>
-              <label className="field">
-                <span className="field-label">Đường dẫn .otf đầu ra</span>
-                <input
-                  value={outPath}
-                  onChange={(e) => {
-                    setOutPath(e.target.value);
+              <PathField
+                label="Thư mục dự án UFO v3 (.scctlm)"
+                value={ufoPath}
+                className={`${inputClass} sc-mono`}
+                onType={setUfoPath}
+                onBrowse={() => browseFolder('Chọn thư mục dự án UFO', ufoPath, setUfoPath)}
+              />
+              <PathField
+                label="Đường dẫn .otf đầu ra"
+                value={outPath}
+                className={`${inputClass} sc-mono`}
+                onType={(next) => {
+                  setOutPath(next);
+                  setOutPathTouched(true);
+                }}
+                onBrowse={() =>
+                  browseFolder('Chọn thư mục lưu .otf', dirnameOf(outPath), (folder) => {
+                    setOutPath(joinLocal(folder, baseNameOf(outPath)));
                     setOutPathTouched(true);
-                  }}
-                  spellCheck={false}
-                  className={`${inputClass} sc-mono`}
-                />
-              </label>
+                  })
+                }
+              />
             </>
           ) : (
             <>
-              <label className="field">
-                <span className="field-label">Tệp DesignSpace v5 (.designspace)</span>
-                <input
-                  value={designSpacePathValue}
-                  onChange={(e) => setDesignSpacePathValue(e.target.value)}
-                  spellCheck={false}
-                  className={`${inputClass} sc-mono`}
-                />
-              </label>
+              <PathField
+                label="Tệp DesignSpace v5 (.designspace)"
+                value={designSpacePathValue}
+                className={`${inputClass} sc-mono`}
+                onType={setDesignSpacePathValue}
+                onBrowse={() =>
+                  browse(() => pickFile('Chọn tệp .designspace', dirnameOf(designSpacePathValue)), setDesignSpacePathValue)
+                }
+              />
               {onSaveProject && (
                 <p className="export-note">
                   Masters, groups và designspace hiện tại sẽ được lưu trước khi biên dịch.
                 </p>
               )}
               {mode === 'family' ? (
-                <label className="field">
-                  <span className="field-label">Thư mục xuất các instance .otf của family</span>
-                  <input
-                    value={familyOutDir}
-                    onChange={(e) => setFamilyOutDir(e.target.value)}
-                    spellCheck={false}
-                    className={`${inputClass} sc-mono`}
-                  />
-                </label>
+                <PathField
+                  label="Thư mục xuất các instance .otf của family"
+                  value={familyOutDir}
+                  className={`${inputClass} sc-mono`}
+                  onType={setFamilyOutDir}
+                  onBrowse={() => browseFolder('Chọn thư mục xuất family', familyOutDir, setFamilyOutDir)}
+                />
               ) : (
                 <>
-                  <label className="field">
-                    <span className="field-label">Đường dẫn Variable .ttf (gvar, mặc định)</span>
-                    <input
-                      value={variableOutPath}
-                      onChange={(e) => {
-                        setVariableOutPath(e.target.value);
+                  <PathField
+                    label="Đường dẫn Variable .ttf (gvar, mặc định)"
+                    value={variableOutPath}
+                    className={`${inputClass} sc-mono`}
+                    onType={(next) => {
+                      setVariableOutPath(next);
+                      setVariableOutTouched(true);
+                    }}
+                    onBrowse={() =>
+                      browseFolder('Chọn thư mục lưu Variable font', dirnameOf(variableOutPath), (folder) => {
+                        // The .otf beside it moves along.
+                        if (dirnameOf(cff2OutPath) === dirnameOf(variableOutPath)) {
+                          setCff2OutPath(joinLocal(folder, baseNameOf(cff2OutPath)));
+                        }
+                        setVariableOutPath(joinLocal(folder, baseNameOf(variableOutPath)));
                         setVariableOutTouched(true);
-                      }}
-                      spellCheck={false}
-                      className={`${inputClass} sc-mono`}
-                    />
-                  </label>
+                      })
+                    }
+                  />
                   <label className="check-row">
                     <input
                       type="checkbox"
@@ -1059,18 +1115,21 @@ export function ExportModal({
                     Xuất thêm Variable .otf (CFF2)
                   </label>
                   {exportCff2 && (
-                    <label className="field">
-                      <span className="field-label">Đường dẫn Variable CFF2 .otf (tùy chọn)</span>
-                      <input
-                        value={cff2OutPath}
-                        onChange={(e) => {
-                          setCff2OutPath(e.target.value);
+                    <PathField
+                      label="Đường dẫn Variable CFF2 .otf (tùy chọn)"
+                      value={cff2OutPath}
+                      className={`${inputClass} sc-mono`}
+                      onType={(next) => {
+                        setCff2OutPath(next);
+                        setVariableOutTouched(true);
+                      }}
+                      onBrowse={() =>
+                        browseFolder('Chọn thư mục lưu .otf CFF2', dirnameOf(cff2OutPath), (folder) => {
+                          setCff2OutPath(joinLocal(folder, baseNameOf(cff2OutPath)));
                           setVariableOutTouched(true);
-                        }}
-                        spellCheck={false}
-                        className={`${inputClass} sc-mono`}
-                      />
-                    </label>
+                        })
+                      }
+                    />
                   )}
                 </>
               )}

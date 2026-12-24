@@ -73,3 +73,16 @@ describe('keepContourOrder', () => {
     expect(keepContourOrder([body], [mark, body])).toEqual([mark, body]);
   });
 });
+describe('many stray points', () => {
+  // Every edge of the light square carries two extra points; the bold one has none.
+  const busy: FontContour = {
+    points: [
+      line(0, 0), line(30, 0), line(60, 0), line(100, 0), line(100, 30), line(100, 60),
+      line(100, 100), line(60, 100), line(30, 100), line(0, 100), line(0, 60), line(0, 30),
+    ],
+  };
+
+  it('are reported as fixable', () => {
+    expect(matchGlyph('o', masters([busy], [square(200)])).details[0]).toContain('Light có 8 điểm thừa');
+  });
+});

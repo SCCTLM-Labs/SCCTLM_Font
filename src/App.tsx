@@ -5,6 +5,7 @@ import { claimPanelKeys } from './bridge/key-interest';
 import { createOsActions } from './bridge/os-actions';
 import { glyphWatch } from './bridge/glyph-watch';
 import { lastProject, pickFolder, rememberProject } from './bridge/project-location';
+import { onDocumentActivate, ownerOfFile, samePath, type GlyphFileOwner } from './bridge/document-watch';
 import {
   buildDirectGlyphFromPreset,
   buildDirectGlyphFromUnit,
@@ -39,7 +40,7 @@ import { SetSidebar, type MarkId } from './ui/SetSidebar';
 import { WarningList } from './ui/WarningList';
 import { UpdateButton, UpdateCard } from './ui/UpdateCard';
 import { getLang, setLang, tr, type Lang } from './ui/i18n';
-import { ALL_SET_FILES, glyphFilePath, groupBySetFile, legacyGlyphFilePath, setFileOf } from './core/glyph-files';
+import { ALL_SET_FILES, masterFolderName, glyphFilePath, groupBySetFile, legacyGlyphFilePath, setFileOf } from './core/glyph-files';
 import { autoKernGroups, kernTarget, suggestKerning } from './core/kern-tools';
 import { autoSpace, suggestStemGap } from './core/auto-space';
 import { backupProject } from './bridge/backup';
@@ -2251,13 +2252,80 @@ export function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Reopen the last saved project as soon as the panel starts.
+  /** The font project the document in front belongs to, if any. */
+  const ownerOfActiveDocument = async (): Promise<GlyphFileOwner | null> => {
+    if (!client || !getCepNode()) return null;
+    const id = (await client.ping()).document?.id ?? '';
+    const owner = ownerOfFile(id.slice(id.indexOf('|') + 1));
+    return owner && (await projectKind(owner.root)) === 'designspace' ? owner : null;
+  };
+
+  // Switching to the file's master has to wait until its project is on screen.
+  const [wantedMaster, setWantedMaster] = useState<GlyphFileOwner | null>(null);
+  useEffect(() => {
+    if (!wantedMaster || busy || !samePath(projectPath, wantedMaster.root)) return;
+    const target = masterSnapshots.find((master) => masterFolderName(master.name) === wantedMaster.master);
+    if (target) handleSwitchMaster(target.name);
+    setWantedMaster(null);
+  }, [wantedMaster, busy, projectPath, masterSnapshots, handleSwitchMaster]);
+
+  // Bringing a project's .ai file to the front opens that project.
+  const followDocument = useRef(async () => {});
+  followDocument.current = async () => {
+    const owner = await ownerOfActiveDocument();
+    if (!owner) return;
+    if (samePath(owner.root, projectPath)) {
+      setWantedMaster(owner);
+      return;
+    }
+    const drawn = masterSnapshotsRef.current.some((master) => Object.keys(master.glyphs).length > 0);
+    if (drawn && !projectPath) {
+      setStatus({
+        kind: 'error',
+        message: `Font đang mở chưa lưu nên chưa tự chuyển sang dự án của file này. Bấm Lưu trước: ${owner.root}`,
+      });
+      return;
+    }
+    await run(async () => {
+      // Nothing of the project being left is lost: it is saved, with the usual backup.
+      if (drawn && projectPath) await handleSaveProject(projectPath);
+      await openProjectAt(owner.root);
+      setWantedMaster(owner);
+    });
+  };
+
+  const waiting = useRef(false);
+  waiting.current = busy || confirmBox !== null;
+  useEffect(() => {
+    let timer = 0;
+    const later = () => {
+      window.clearTimeout(timer);
+      // The panel opens files itself while it works, so look only once it is idle.
+      timer = window.setTimeout(() => {
+        if (waiting.current) later();
+        else void followDocument.current().catch((err) => setStatus({ kind: 'error', message: describeError(err) }));
+      }, 600);
+    };
+    const stop = onDocumentActivate(later);
+    return () => {
+      window.clearTimeout(timer);
+      stop();
+    };
+  }, []);
+
+  // On start: the project of the file in front, otherwise the last one saved or opened.
   const reopenedRef = useRef(false);
   useEffect(() => {
     if (reopenedRef.current) return;
     reopenedRef.current = true;
-    const last = lastProject();
-    if (last && getCepNode()) void run(() => openProjectAt(last));
+    if (!getCepNode()) return;
+    void run(async () => {
+      const owner = await ownerOfActiveDocument().catch(() => null);
+      const path = owner?.root ?? lastProject();
+      if (!path) return;
+      await openProjectAt(path);
+      if (owner) setWantedMaster(owner);
+    });
   });
 
 

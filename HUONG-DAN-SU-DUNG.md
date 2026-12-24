@@ -9,9 +9,12 @@
 - **Shape chồng nhau** được tô đen và gộp làm một khi xuất OTF.
 - Nhập mã Unicode để thêm ký tự chưa có trong các bộ sẵn.
 - Nút **VI / EN** đổi ngôn ngữ (mới dịch một phần).
+- Mở file `.ai` của dự án nào thì bảng mở luôn dự án đó.
+- Nút **Chọn…** cho các đường dẫn khi xuất font.
+- Auto-Fix bỏ được mọi điểm thừa nằm giữa cạnh thẳng.
 - Trục variable font được giới hạn theo các master; báo chữ nào chưa khớp và lệch ở đâu.
 
-Bản 0.3.1 đã qua kiểm tra kiểu, 232 bài test giao diện, 35 bài test trình xuất font và build. Các mục mới **chưa được thử trong Illustrator**, nên sao lưu dự án trước khi dùng.
+Bản 0.3.1 đã qua kiểm tra kiểu, 243 bài test giao diện, 36 bài test trình xuất font và build. Các mục mới **chưa được thử trong Illustrator**, nên sao lưu dự án trước khi dùng.
 
 Các mục dưới đây là của bản 0.3.0.
 
@@ -101,6 +104,10 @@ Chế độ này cho Illustrator chạy mọi extension chưa ký trên máy, ch
 ### Bước 1. Tạo hoặc mở dự án
 1. Bấm **Mới** để tạo font mới, hoặc **Mở** để mở thư mục dự án có sẵn.
 2. Bấm **Lưu** và chọn một thư mục trống.
+
+### Mở file .ai là mở luôn dự án
+
+Khi bảng SCCTLM Font đang mở, đưa một file `.ai` trong `artboards` của dự án lên trước thì bảng tự mở dự án đó và chọn đúng master. Dự án đang mở được lưu lại (có sao lưu) trước khi chuyển. Font mới chưa lưu lần nào thì bảng không chuyển mà nhắc bạn bấm **Lưu**. Bảng đang đóng thì dự án được mở lúc bạn mở bảng.
 
 ### Bước 2. Vẽ chữ
 1. Vào tab **Vẽ chữ**, chọn bộ ở cột trái: Latin cơ bản, Dấu Việt, Số & Dấu câu, Ký hiệu, Unicode tùy chỉnh.

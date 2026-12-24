@@ -62,8 +62,10 @@ export function balancePoints(a: FontContour, b: FontContour): [FontContour, Fon
   const short = aLonger ? b : a;
   const extra = long.points.length - short.points.length;
   const candidates = redundantPoints(long.points);
-  // More than a few stray points means the two shapes are really drawn differently.
-  if (extra === 0 || extra > 3 || candidates.length < extra) return [a, b];
+  if (extra === 0 || candidates.length < extra) return [a, b];
+  // Dropping every stray point is unambiguous however many there are. Having to choose among
+  // many means the two shapes are really drawn differently.
+  if (extra > 3 && candidates.length !== extra) return [a, b];
 
   let best: FontPoint[] | null = null;
   let bestScore = Infinity;
