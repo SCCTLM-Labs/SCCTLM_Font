@@ -5,7 +5,7 @@ import { claimPanelKeys } from './bridge/key-interest';
 import { createOsActions } from './bridge/os-actions';
 import { glyphWatch } from './bridge/glyph-watch';
 import { lastProject, pickFolder, rememberProject } from './bridge/project-location';
-import { onDocumentActivate, ownerOfFile, samePath, type GlyphFileOwner } from './bridge/document-watch';
+import { DocumentTracker, onDocumentActivate, ownerOfFile, samePath, type GlyphFileOwner } from './bridge/document-watch';
 import {
   buildDirectGlyphFromPreset,
   buildDirectGlyphFromUnit,
@@ -2253,9 +2253,9 @@ export function App() {
   }, []);
 
   /** The font project the document in front belongs to, if any. */
-  const ownerOfActiveDocument = async (): Promise<GlyphFileOwner | null> => {
-    if (!client || !getCepNode()) return null;
-    const id = (await client.ping()).document?.id ?? '';
+  const activeDocumentId = async (): Promise<string> => (await client?.ping())?.document?.id ?? '';
+  const ownerOfDocument = async (id: string): Promise<GlyphFileOwner | null> => {
+    if (!getCepNode()) return null;
     const owner = ownerOfFile(id.slice(id.indexOf('|') + 1));
     return owner && (await projectKind(owner.root)) === 'designspace' ? owner : null;
   };
@@ -2270,9 +2270,8 @@ export function App() {
   }, [wantedMaster, busy, projectPath, masterSnapshots, handleSwitchMaster]);
 
   // Bringing a project's .ai file to the front opens that project.
-  const followDocument = useRef(async () => {});
-  followDocument.current = async () => {
-    const owner = await ownerOfActiveDocument();
+  const followDocument = async (id: string) => {
+    const owner = await ownerOfDocument(id);
     if (!owner) return;
     if (samePath(owner.root, projectPath)) {
       setWantedMaster(owner);
@@ -2294,21 +2293,30 @@ export function App() {
     });
   };
 
-  const waiting = useRef(false);
-  waiting.current = busy || confirmBox !== null;
+  // Illustrator does not always announce a switch of document, so the panel also asks.
+  const tracker = useRef(new DocumentTracker());
+  const checking = useRef(false);
+  const checkDocument = useRef(async () => {});
+  checkDocument.current = async () => {
+    // The panel opens files itself while it works, so look only once it is idle.
+    if (!client || busy || confirmBox || checking.current) return;
+    checking.current = true;
+    try {
+      const id = await activeDocumentId();
+      if (tracker.current.see(id)) await followDocument(id);
+    } catch (err) {
+      setStatus({ kind: 'error', message: describeError(err) });
+    } finally {
+      checking.current = false;
+    }
+  };
   useEffect(() => {
-    let timer = 0;
-    const later = () => {
-      window.clearTimeout(timer);
-      // The panel opens files itself while it works, so look only once it is idle.
-      timer = window.setTimeout(() => {
-        if (waiting.current) later();
-        else void followDocument.current().catch((err) => setStatus({ kind: 'error', message: describeError(err) }));
-      }, 600);
-    };
-    const stop = onDocumentActivate(later);
+    const check = () => void checkDocument.current();
+    check();
+    const timer = window.setInterval(check, 1500);
+    const stop = onDocumentActivate(check);
     return () => {
-      window.clearTimeout(timer);
+      window.clearInterval(timer);
       stop();
     };
   }, []);
@@ -2320,7 +2328,9 @@ export function App() {
     reopenedRef.current = true;
     if (!getCepNode()) return;
     void run(async () => {
-      const owner = await ownerOfActiveDocument().catch(() => null);
+      const owner = await activeDocumentId()
+        .then(ownerOfDocument)
+        .catch(() => null);
       const path = owner?.root ?? lastProject();
       if (!path) return;
       await openProjectAt(path);

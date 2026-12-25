@@ -9,12 +9,12 @@
 - **Shape chồng nhau** được tô đen và gộp làm một khi xuất OTF.
 - Nhập mã Unicode để thêm ký tự chưa có trong các bộ sẵn.
 - Nút **VI / EN** đổi ngôn ngữ (mới dịch một phần).
-- Mở file `.ai` của dự án nào thì bảng mở luôn dự án đó.
+- Mở hoặc chuyển sang file `.ai` của dự án nào thì bảng chuyển theo dự án đó.
 - Nút **Chọn…** cho các đường dẫn khi xuất font.
 - Auto-Fix bỏ được mọi điểm thừa nằm giữa cạnh thẳng.
 - Trục variable font được giới hạn theo các master; báo chữ nào chưa khớp và lệch ở đâu.
 
-Bản 0.3.1 đã qua kiểm tra kiểu, 243 bài test giao diện, 36 bài test trình xuất font và build. Các mục mới **chưa được thử trong Illustrator**, nên sao lưu dự án trước khi dùng.
+Bản 0.3.1 đã qua kiểm tra kiểu, 244 bài test giao diện, 36 bài test trình xuất font và build. Các mục mới **chưa được thử trong Illustrator**, nên sao lưu dự án trước khi dùng.
 
 Các mục dưới đây là của bản 0.3.0.
 

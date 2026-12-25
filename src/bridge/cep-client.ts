@@ -7,6 +7,7 @@ import { glyphWatch } from './glyph-watch';
 //   document is reported as DOCUMENT_CHANGED instead of mutating the wrong file.
 // - Engine load is done once via $.evalFile of the fixed host/*.jsx files.
 
+import { noteOwnDocumentChange } from './document-watch';
 import type { ArtboardRead, GlyphArtboardLayout } from '../core/artboard-layout';
 import type { DemoArtboardPayload } from '../core/demo-artboard';
 import type { AiGlyphUnit, BridgeResponse, DocumentInfo, FontContour, GuideLine } from '../core/types';
@@ -428,6 +429,7 @@ export class CepClient {
 
   /** Opens (optionally creates), saves or closes a glyph set file. */
   async glyphFile(op: 'open' | 'save' | 'close', path: string, create = false): Promise<{ found: boolean; created: boolean; openedNow: boolean }> {
+    if (op !== 'save') noteOwnDocumentChange();
     const res = await this.invoke<{ found: boolean; created: boolean; openedNow: boolean }>('glyphFile', { op, path, create }, true, 'bridge', 120000);
     if (op === 'save' || res.data?.created === true) glyphWatch.accept(path);
     return { found: res.data?.found === true, created: res.data?.created === true, openedNow: res.data?.openedNow === true };
@@ -435,6 +437,7 @@ export class CepClient {
 
   /** Renames a set file from its old name, including one that is open. */
   async migrateGlyphFile(path: string, legacy: string): Promise<void> {
+    noteOwnDocumentChange();
     await this.invoke('glyphFile', { op: 'migrate', path, legacy }, true, 'bridge', 120000);
     glyphWatch.accept(path);
   }

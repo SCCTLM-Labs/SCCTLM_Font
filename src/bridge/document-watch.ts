@@ -19,6 +19,26 @@ export function samePath(a: string | null, b: string | null): boolean {
   return plain(a) === plain(b);
 }
 
+let ownChanges = 0;
+
+/** The panel opens and closes glyph files itself; those switches are not the user's. */
+export function noteOwnDocumentChange(): void {
+  ownChanges++;
+}
+
+/** Says when the user has brought a different document to the front. */
+export class DocumentTracker {
+  private last: string | null = null;
+  private seenOwn = 0;
+
+  see(id: string): boolean {
+    const changed = this.last !== null && id !== this.last && this.seenOwn === ownChanges;
+    this.last = id;
+    this.seenOwn = ownChanges;
+    return changed;
+  }
+}
+
 interface CepEvents {
   addEventListener?(type: string, listener: () => void): void;
   removeEventListener?(type: string, listener: () => void): void;
